@@ -8,6 +8,8 @@ export const receiveCustomBookingWebhook = catchAsync(
     const { businessId } = req.params;
     const payload = req.body;
 
+    console.log(payload);
+
     // 1. Verify the business has an active "custom" connection
     const connection = await CalendarConnection.findOne({
       business: businessId,
@@ -48,11 +50,7 @@ export const receiveCustomBookingWebhook = catchAsync(
       data.datetime ||
       data.start;
 
-    if (!startTime) {
-      return next(
-        new AppError("Missing booking start time in webhook payload", 400),
-      );
-    }
+    const parsedStartTime = startTime ? new Date(startTime) : new Date();
 
     const endTime =
       data.endTime ||
@@ -103,13 +101,13 @@ export const receiveCustomBookingWebhook = catchAsync(
         clientName,
         clientEmail,
         clientPhone,
-        startTime: new Date(startTime),
+        startTime: parsedStartTime,
         endTime: new Date(endTime),
         serviceName,
         status,
         source: "custom",
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
     );
 
     // 5. Update lastSyncedAt timestamp
