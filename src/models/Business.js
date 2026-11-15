@@ -4,53 +4,43 @@ const businessSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: [true, "Business name is required"],
+      required: [true, "Please provide a business name"],
       trim: true,
-      maxlength: [100, "Business name cannot exceed 100 characters"],
     },
-    slug: {
+    businessType: {
       type: String,
-      required: [true, "Business slug is required"],
-      unique: true,
+      required: [true, "Please specify a business type"],
+    },
+    owner: {
+      type: mongoose.Schema.ObjectId,
+      ref: "User",
+      required: [true, "A business must belong to a registered user owner"],
+    },
+    email: {
+      type: String,
+      required: [true, "Please provide a business email address"],
       lowercase: true,
       trim: true,
-      index: true,
-    },
-    contactEmail: {
-      type: String,
-      required: [true, "Contact email is required"],
-      lowercase: true,
-      trim: true,
-      match: [/^\S+@\S+\.\S+$/, "Please provide a valid email address"],
     },
     phone: {
       type: String,
+      required: [true, "Please provide a business phone number"],
       trim: true,
     },
-    industry: {
+    address: {
       type: String,
-      required: [true, "Business industry or type is required"],
+      required: [true, "Please provide a business address"],
+      trim: true,
+    },
+    timezone: {
+      type: String,
+      default: "Africa/Lagos",
       trim: true,
     },
     status: {
       type: String,
-      enum: ["active", "suspended", "trial", "inactive"],
-      default: "trial",
-    },
-    defaultNotificationChannel: {
-      type: String,
-      enum: ["sms", "whatsapp", "webhook", "dual"],
-      default: "sms",
-    },
-    settings: {
-      autoRecoveryEnabled: {
-        type: Boolean,
-        default: true,
-      },
-    },
-    notificationDelayMinutes: {
-      type: Number,
-      default: 15,
+      enum: ["active", "suspended", "trialing"],
+      default: "active",
     },
   },
   {

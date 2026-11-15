@@ -1,48 +1,48 @@
-import mongoose, { mongo } from "mongoose";
+import mongoose from "mongoose";
+import bcrypt from "bcryptjs";
 
 const userSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: [true, "User name is required"],
+      required: [true, "Please provide a name"],
       trim: true,
-      maxlength: [50, "Business name cannot exceed 50 characters"],
     },
     email: {
       type: String,
-      required: [true, "Email address is required"],
+      required: [true, "Please provide an email address"],
       unique: true,
       lowercase: true,
       trim: true,
-      match: [/^\S+@\S+\.\S+$/, "Please provide a valid email address"],
     },
-    passwordHash: {
+    password: {
       type: String,
-      required: [true, "Password hash is required"],
+      required: [true, "Please provide a password"],
+      minlength: [8, "Password must be at least 8 characters long"],
+      select: false,
     },
     role: {
       type: String,
-      enum: ["business_owner", "business_staff", "platform_admin"],
-      default: "business_owner",
-    },
-    businessId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Business",
-      required: function () {
-        return this.role !== "platform_admin";
-      },
-      index: true,
-    },
-    status: {
-      type: true,
-      enum: ["active", "inactive", "pending_verification"],
-      default: "active",
+      enum: ["admin", "staff", "client"],
+      default: "admin",
     },
   },
   {
     timestamps: true,
   },
 );
+
+userSchema.pre("save", async function () {
+  if (!this.isModified("password")) {
+    return;
+  }
+  const salt = await bcrypt.genSalt(10);
+  this.password = await bcrypt.hash(this.password, salt);
+});
+
+userSchema.methods.matchPassword = async function (enteredPassword) {
+  return await bcrypt.compare(enteredPassword, this.password);
+};
 
 const User = mongoose.model("User", userSchema);
 

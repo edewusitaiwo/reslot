@@ -1,7 +1,18 @@
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
-import healthRoutes from "./routes/health.js";
+
+import globalErrorHandler from "./middleware/errorMidleware.js";
+
+import authRoutes from "./routes/auth.routes.js";
+import userRoutes from "./routes/user.routes.js";
+import businessRoutes from "./routes/business.routes.js";
+import clientRoutes from "./routes/client.routes.js";
+import waitlistRoutes from "./routes/waitlist.routes.js";
+import appointmentRoutes from "./routes/appointment.routes.js";
+import calendarRoutes from "./routes/calendar.routes.js";
+import calendlyRoutes from "./routes/calendly.routes.js";
+import customRoutes from "./routes/custom.routes.js";
 
 const app = express();
 
@@ -9,7 +20,15 @@ app.use(cors());
 app.use(morgan("dev"));
 app.use(express.json());
 
-app.use("/api/health", healthRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
+app.use("/api/businesses", businessRoutes);
+app.use("/api/clients", clientRoutes);
+app.use("/api/waitlists", waitlistRoutes);
+app.use("/api/appointments", appointmentRoutes);
+app.use("/api/calendars", calendarRoutes);
+app.use("/api/calendlys", calendlyRoutes);
+app.use("/api/custom", customRoutes);
 
 app.use((req, res, next) => {
   res.status(404).json({
@@ -17,5 +36,7 @@ app.use((req, res, next) => {
     message: `Route not found: ${req.originalUrl}`,
   });
 });
+
+app.use(globalErrorHandler);
 
 export default app;
