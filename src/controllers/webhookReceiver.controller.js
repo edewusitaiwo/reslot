@@ -8,6 +8,7 @@ export const receiveCustomBookingWebhook = catchAsync(
     const { businessId } = req.params;
     const payload = req.body;
 
+    console.log(req);
     console.log(payload);
 
     // 1. Verify the business has an active "custom" connection
