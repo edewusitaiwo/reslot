@@ -8,9 +8,6 @@ export const receiveCustomBookingWebhook = catchAsync(
     const { businessId } = req.params;
     const payload = req.body;
 
-    console.log(req);
-    console.log(payload);
-
     // 1. Verify the business has an active "custom" connection
     const connection = await CalendarConnection.findOne({
       business: businessId,
@@ -34,15 +31,58 @@ export const receiveCustomBookingWebhook = catchAsync(
       return next(new AppError("Invalid webhook secret", 401));
     }
 
-    // 3. Universal Normalizer (handles nested objects from Square/Zapier or flat custom JSON)
-    const data = payload.data?.object?.booking || payload.data || payload;
+    // 3. Universal Normalizer (handles nested objects from Cal.com/Square/Zapier or flat custom JSON)
+    let data =
+      payload.payload ||
+      payload.data?.object?.booking ||
+      payload.data ||
+      payload;
 
     const externalEventId =
+      data.uid ||
       data.id ||
       data.event_id ||
       data.booking_id ||
       data.externalEventId ||
       `custom_${Date.now()}`;
+
+    // 3b. Acuity ID-Only Ping Hydration: If Acuity only sent an ID without schedule details, fetch full appointment
+    const hasStartTime = Boolean(
+      data.startTime ||
+      data.start_time ||
+      data.start_at ||
+      data.datetime ||
+      data.start,
+    );
+
+    if (
+      !hasStartTime &&
+      (data.appointmentTypeID || data.calendarID) &&
+      connection.syncMetadata?.userId &&
+      connection.syncMetadata?.apiKey
+    ) {
+      try {
+        const authHeader = Buffer.from(
+          `${connection.syncMetadata.userId}:${connection.syncMetadata.apiKey}`,
+        ).toString("base64");
+
+        const acuityRes = await fetch(
+          `https://acuityscheduling.com/api/v1/appointments/${externalEventId}`,
+          {
+            headers: {
+              Authorization: `Basic ${authHeader}`,
+            },
+          },
+        );
+
+        if (acuityRes.ok) {
+          const fullAcuityBooking = await acuityRes.json();
+          data = { ...data, ...fullAcuityBooking };
+        }
+      } catch (err) {
+        console.error("Failed to fetch full appointment from Acuity API:", err);
+      }
+    }
 
     const startTime =
       data.startTime ||
@@ -51,7 +91,14 @@ export const receiveCustomBookingWebhook = catchAsync(
       data.datetime ||
       data.start;
 
-    const parsedStartTime = startTime ? new Date(startTime) : new Date();
+    if (!startTime) {
+      return next(
+        new AppError(
+          "Missing booking start time in webhook payload (and unable to fetch full details)",
+          400,
+        ),
+      );
+    }
 
     const endTime =
       data.endTime ||
@@ -61,6 +108,7 @@ export const receiveCustomBookingWebhook = catchAsync(
       new Date(new Date(startTime).getTime() + 60 * 60 * 1000);
 
     const clientName =
+      data.attendees?.[0]?.name ||
       data.clientName ||
       data.client_name ||
       data.customer_name ||
@@ -68,6 +116,7 @@ export const receiveCustomBookingWebhook = catchAsync(
       "External Client";
 
     const clientEmail =
+      data.attendees?.[0]?.email ||
       data.clientEmail ||
       data.client_email ||
       data.email ||
@@ -75,6 +124,7 @@ export const receiveCustomBookingWebhook = catchAsync(
       "";
 
     const clientPhone =
+      data.attendees?.[0]?.phone ||
       data.clientPhone ||
       data.client_phone ||
       data.phone ||
@@ -82,15 +132,16 @@ export const receiveCustomBookingWebhook = catchAsync(
       "";
 
     const serviceName =
+      data.type ||
       data.serviceName ||
       data.service_name ||
       data.title ||
       data.summary ||
       "Custom Platform Booking";
 
-    // Detect cancellations from either status field or event type string
+    // Detect cancellations from either status field or event/action string
     const rawStatus =
-      `${data.status || ""} ${payload.event || payload.type || ""}`.toLowerCase();
+      `${data.status || ""} ${data.canceled ? "cancelled" : ""} ${payload.event || payload.triggerEvent || payload.type || payload.action || ""}`.toLowerCase();
     const status = rawStatus.includes("cancel") ? "cancelled" : "booked";
 
     // 4. Upsert the appointment (prevents duplicate bookings on webhook retries)
@@ -102,13 +153,13 @@ export const receiveCustomBookingWebhook = catchAsync(
         clientName,
         clientEmail,
         clientPhone,
-        startTime: parsedStartTime,
+        startTime: new Date(startTime),
         endTime: new Date(endTime),
         serviceName,
         status,
         source: "custom",
       },
-      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
     );
 
     // 5. Update lastSyncedAt timestamp
