@@ -6,6 +6,8 @@ import {
   listGoogleCalendars,
   selectGoogleCalendar,
   getGoogleCalendarEvents,
+  handleGoogleWebhook,
+  setupGoogleWebhookWatch,
 } from "../controllers/calendar.controller.js";
 import { protect } from "../middleware/authMiddleware.js";
 
@@ -20,5 +22,7 @@ router.get("/status", getCalendarStatus);
 router.get("/google/list", listGoogleCalendars);
 router.patch("/google/select", selectGoogleCalendar);
 router.get("/google/events", getGoogleCalendarEvents);
+
+router.post("/webhook", setupGoogleWebhookWatch);
 
 export default router;

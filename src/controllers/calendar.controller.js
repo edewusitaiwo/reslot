@@ -13,6 +13,7 @@ import Appointment from "../models/Appointment.js";
 import Client from "../models/Client.js";
 import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
 import { syncGoogleCalendarEventsForBusiness } from "../helpers/google.helper.js";
+import { watchGoogleCalendar } from "../services/googleCalendar.service.js";
 
 export const oauthStateStore = new Map();
 
@@ -310,6 +311,27 @@ export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
         },
       })),
     },
+  });
+});
+
+export const setupGoogleWebhookWatch = catchAsync(async (req, res, next) => {
+  // Option A: If your auth middleware sets req.user, find their business
+  const business = await Business.findOne({ owner: req.user._id });
+
+  // Option B: Or if you pass businessId in req.body
+  // const { businessId } = req.body;
+  // const business = await Business.findById(businessId);
+
+  if (!business) {
+    return next(new AppError("Business profile not found", 404));
+  }
+
+  // Call the watch function you created
+  await watchGoogleCalendar(business._id);
+
+  res.status(200).json({
+    success: true,
+    message: `Google Calendar push notifications successfully enabled for business: ${business._id}`,
   });
 });
 
