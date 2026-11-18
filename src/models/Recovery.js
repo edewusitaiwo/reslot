@@ -16,7 +16,7 @@ const recoverySchema = new mongoose.Schema(
       ],
     },
     cancelledAppointmentDetails: {
-      serviceName: { type: String, required: true },
+      appointmentName: { type: String, required: true },
       startTime: { type: Date, required: true },
       endTime: { type: Date, required: true },
       clientName: { type: String },
