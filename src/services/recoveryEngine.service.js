@@ -110,7 +110,7 @@ export const handleAppointmentCancellation = async (
     business: businessId,
     originalAppointment: appointment._id,
     cancelledAppointmentDetails: {
-      serviceName: appointment.serviceName,
+      appointmentName: appointment.appointmentName,
       startTime: appointment.startTime,
       endTime: appointment.endTime,
       clientName: appointment.client?.name || "Unknown Client",
