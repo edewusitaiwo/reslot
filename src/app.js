@@ -12,7 +12,6 @@ import waitlistRoutes from "./routes/waitlist.routes.js";
 import appointmentRoutes from "./routes/appointment.routes.js";
 import calendarRoutes from "./routes/calendar.routes.js";
 import calendlyRoutes from "./routes/calendly.routes.js";
-import customRoutes from "./routes/custom.routes.js";
 
 const app = express();
 
@@ -29,7 +28,6 @@ app.use("/api/waitlists", waitlistRoutes);
 app.use("/api/appointments", appointmentRoutes);
 app.use("/api/calendars", calendarRoutes);
 app.use("/api/calendlys", calendlyRoutes);
-app.use("/api/custom", customRoutes);
 
 app.use((req, res, next) => {
   res.status(404).json({

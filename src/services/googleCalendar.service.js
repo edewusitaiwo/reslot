@@ -120,3 +120,44 @@ export const deleteGoogleCalendarEvent = async (businessId, googleEventId) => {
 
   return true;
 };
+
+export const watchGoogleCalendar = async (businessId) => {
+  const connection = await CalendarConnection.findOne({
+    business: businessId,
+    provider: "google",
+  }).select("+accessToken +refreshToken");
+
+  if (!connection || connection.status !== "active") return;
+
+  const oauth2Client = createGoogleOAuthClient();
+  oauth2Client.setCredentials({
+    access_token: decryptToken(connection.accessToken),
+    refresh_token: decryptToken(connection.refreshToken),
+  });
+
+  const calendarApi = google.calendar({ version: "v3", auth: oauth2Client });
+
+  const channelId = `reslot-sync-${businessId}-${Date.now()}`;
+
+  const response = await calendarApi.events.watch({
+    calendarId: connection.selectedCalendarId || "primary",
+    requestBody: {
+      id: channelId,
+      type: "web_hook",
+      address: `${process.env.BACKEND_URL}/api/calendar/webhook`, // Your public HTTPS webhook URL
+      // Optional expiration (Google max is usually 7 days, so you'll want a cron job to renew this weekly)
+    },
+  });
+
+  // Save channel info to connection schema for future renewals
+  connection.webhookChannelId = channelId;
+  connection.webhookResourceId = response.data.resourceId;
+  connection.webhookExpiration = new Date(
+    parseInt(response.data.expiration, 10),
+  );
+  await connection.save();
+
+  console.log(
+    `[Google Webhook] Watch channel established for business: ${businessId}`,
+  );
+};

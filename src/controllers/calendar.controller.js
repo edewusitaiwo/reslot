@@ -9,6 +9,10 @@ import {
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
 import { decryptToken } from "../utils/encryption.js";
+import Appointment from "../models/Appointment.js";
+import Client from "../models/Client.js";
+import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
+import { syncGoogleCalendarEventsForBusiness } from "../helpers/google.helper.js";
 
 export const oauthStateStore = new Map();
 
@@ -272,67 +276,60 @@ export const selectGoogleCalendar = catchAsync(async (req, res, next) => {
 });
 
 export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
-  const { timeMin, timeMax, maxResults } = req.query;
-
   const business = await Business.findOne({ owner: req.user._id });
   if (!business) {
     return next(new AppError("No business profile found for this user", 404));
   }
 
-  const connection = await CalendarConnection.findOne({
+  // Run the sync
+  await syncGoogleCalendarEventsForBusiness(business._id);
+
+  // Fetch the fresh list from DB to return in Postman
+  const appointments = await Appointment.find({
     business: business._id,
-    provider: "google",
-  }).select("+accessToken +refreshToken");
-
-  if (!connection || connection.status !== "active") {
-    return next(
-      new AppError(
-        "No active Google Calendar connection found for this business",
-        404,
-      ),
-    );
-  }
-
-  const oauth2Client = createGoogleOAuthClient();
-
-  const decryptedAccessToken = decryptToken(connection.accessToken);
-  const decryptedRefreshToken = decryptToken(connection.refreshToken);
-  oauth2Client.setCredentials({
-    access_token: decryptedAccessToken,
-    refresh_token:
-      decryptedRefreshToken !== "N/A" ? decryptedRefreshToken : undefined,
-  });
-
-  const calendarApi = google.calendar({ version: "v3", auth: oauth2Client });
-
-  const response = await calendarApi.events.list({
-    calendarId: connection.selectedCalendarId || "primary",
-    timeMin: timeMin || new Date().toISOString(),
-    ...(timeMax && { timeMax }),
-    maxResults: maxResults ? parseInt(maxResults, 10) : 50,
-    singleEvents: true,
-    orderBy: "startTime",
-  });
-
-  const events = (response.data.items || []).map((event) => ({
-    externalEventId: event.id,
-    serviceName: event.summary || "Untitled Event",
-    startTime: event.start.dateTime || event.start.date,
-    endTime: event.end.dateTime || event.end.date,
-    status: event.status === "cancelled" ? "cancelled" : "booked",
-    description: event.description || "",
-    creator: event.creator?.email || "",
-  }));
-
-  connection.lastSyncedAt = new Date();
-  await connection.save();
+  }).populate("client", "name email phone");
 
   res.status(200).json({
     success: true,
-    results: events.length,
+    results: appointments.length,
     data: {
-      calendarId: connection.selectedCalendarId || "primary",
-      events,
+      events: appointments.map((app) => ({
+        appointmentId: app._id,
+        externalEventId: app.googleEventId,
+        appointmentName: app.appointmentName,
+        description: app.notes || "",
+        startTime: app.startTime,
+        endTime: app.endTime,
+        status: app.status,
+        source: app.source,
+        cancelUrl: app.cancelUrl || "",
+        client: {
+          id: app.client?._id || app.client,
+          name: app.clientName || app.client?.name || "",
+          email: app.clientEmail || app.client?.email || "",
+        },
+      })),
     },
   });
+});
+
+export const handleGoogleWebhook = catchAsync(async (req, res) => {
+  const channelId = req.headers["x-goog-channel-id"];
+  const resourceState = req.headers["x-goog-resource-state"];
+
+  res.status(200).send("OK"); // Acknowledge Google immediately
+
+  if (resourceState === "sync") return;
+
+  const connection = await CalendarConnection.findOne({
+    webhookChannelId: channelId,
+  });
+  if (!connection) return;
+
+  console.log(
+    `[Google Webhook] Change detected. Running background auto-sync...`,
+  );
+
+  // Triggers the exact same sync workflow automatically!
+  await syncGoogleCalendarEventsForBusiness(connection.business);
 });

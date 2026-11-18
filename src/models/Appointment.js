@@ -5,64 +5,34 @@ const appointmentSchema = new mongoose.Schema(
     business: {
       type: mongoose.Schema.ObjectId,
       ref: "Business",
-      required: [true, "An appointment must belong to a business tenant"],
+      required: true,
     },
     client: {
       type: mongoose.Schema.ObjectId,
       ref: "Client",
-      required: [true, "An appointment must reference a client"],
+      required: true,
     },
-    serviceName: {
-      type: String,
-      required: [true, "Please specify the name of the booked service"],
-      trim: true,
-    },
-    startTime: {
-      type: Date,
-      required: [true, "Please specify the appointment start time"],
-    },
-    endTime: {
-      type: Date,
-      required: [true, "Please specify the appointment end time"],
-      validate: {
-        validator: function (value) {
-          return value > this.startTime;
-        },
-        message: "End time must be strictly later than start time",
-      },
-    },
+    clientName: { type: String }, // Not required
+    clientEmail: { type: String, lowercase: true, trim: true }, // Not required
+    appointmentName: { type: String, required: true },
+    startTime: { type: Date, required: true },
+    endTime: { type: Date, required: true },
     status: {
       type: String,
-      enum: {
-        values: ["booked", "cancelled", "completed", "no-show"],
-        message: "{VALUE} is not a valid appointment status",
-      },
+      enum: ["booked", "cancelled", "completed"],
       default: "booked",
     },
     source: {
       type: String,
-      enum: {
-        values: ["manual", "google_calendar", "outlook", "calendly", "custom"],
-        message: "{VALUE} is not a valid appointment source",
-      },
-      default: "manual",
+      enum: ["google_calendar", "calendly", "manual"],
+      default: "google_calendar",
     },
-    externalEventId: {
-      type: String,
-      trim: true,
-    },
-    googleEventId: {
-      type: String,
-      default: null,
-    },
-    notes: {
-      type: String,
-      trim: true,
-    },
+    externalEventId: { type: String, index: true },
+    googleEventId: { type: String, index: true },
+    cancelUrl: { type: String },
+    notes: { type: String },
   },
-  {
-    timestamps: true,
-  },
+  { timestamps: true },
 );
 
 appointmentSchema.pre("validate", async function (next) {

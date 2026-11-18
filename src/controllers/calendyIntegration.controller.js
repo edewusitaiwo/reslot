@@ -12,6 +12,7 @@ import {
   registerCalendlyWebhook,
 } from "../services/calendyService.service.js";
 import { decryptToken } from "../utils/encryption.js";
+import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
 
 const CALENDLY_AUTH_BASE = "https://auth.calendly.com";
 
@@ -250,10 +251,11 @@ export const handleCalendlyWebhook = catchAsync(async (req, res, next) => {
       externalEventId: eventUri,
     });
 
-    if (appointment) {
+    if (appointment && appointment.status !== "cancelled") {
       appointment.status = "cancelled";
       await appointment.save();
       console.log(`[Calendly Webhook] Cancelled: ${eventUri}`);
+      await handleAppointmentCancellation(appointment._id, businessId);
     }
   }
 

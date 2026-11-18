@@ -8,6 +8,7 @@ import {
   updateAppointmentOnActiveProvider,
   deleteAppointmentFromActiveProvider,
 } from "../services/calendarSyncManager.service.js";
+import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
 
 export const createAppointment = catchAsync(async (req, res, next) => {
   const {
@@ -159,11 +160,29 @@ export const cancelAppointment = catchAsync(async (req, res, next) => {
 
   await appointment.save();
 
+  // Trigger the Appointment Recovery Engine safely
+  let recoveryRecord = null;
+  try {
+    recoveryRecord = await handleAppointmentCancellation(
+      appointment._id,
+      business._id,
+    );
+  } catch (recoveryErr) {
+    console.error("Recovery engine trigger failed:", recoveryErr.message);
+  }
+
   res.status(200).json({
     success: true,
     message: "Appointment cancelled successfully. Recovery engine triggered.",
     data: {
       appointment,
+      recovery: recoveryRecord
+        ? {
+            id: recoveryRecord._id,
+            status: recoveryRecord.status,
+            eligibleCandidatesCount: recoveryRecord.eligibleCandidates.length,
+          }
+        : null,
     },
   });
 });
