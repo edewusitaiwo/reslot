@@ -15,6 +15,8 @@ const router = express.Router();
 
 router.get("/callback", googleAuthCallback);
 
+router.post("/webhook", handleGoogleWebhook);
+
 router.use(protect);
 
 router.get("/google/connect", initiateGoogleAuth);
@@ -24,7 +26,5 @@ router.patch("/google/select", selectGoogleCalendar);
 router.get("/google/events", getGoogleCalendarEvents);
 
 router.post("/watch", setupGoogleWebhookWatch);
-
-router.post("/webhook", handleGoogleWebhook);
 
 export default router;
