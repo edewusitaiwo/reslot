@@ -1,6 +1,7 @@
 import { google } from "googleapis";
 import CalendarConnection from "../models/CalendarConnection.js";
 import { createGoogleOAuthClient } from "../config/googleAuth.js";
+import { decryptToken } from "../utils/encryption.js";
 
 export const syncAppointmentToGoogle = async (businessId, appointmentData) => {
   const connection = await CalendarConnection.findOne({
@@ -144,7 +145,7 @@ export const watchGoogleCalendar = async (businessId) => {
     requestBody: {
       id: channelId,
       type: "web_hook",
-      address: `${process.env.BACKEND_URL}/api/calendar/webhook`, // Your public HTTPS webhook URL
+      address: `${process.env.BACKEND_URL}/api/calendars/webhook`, // Your public HTTPS webhook URL
       // Optional expiration (Google max is usually 7 days, so you'll want a cron job to renew this weekly)
     },
   });
