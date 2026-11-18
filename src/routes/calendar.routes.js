@@ -23,6 +23,8 @@ router.get("/google/list", listGoogleCalendars);
 router.patch("/google/select", selectGoogleCalendar);
 router.get("/google/events", getGoogleCalendarEvents);
 
-router.post("/webhook", setupGoogleWebhookWatch);
+router.post("/watch", setupGoogleWebhookWatch);
+
+router.post("/webhook", handleGoogleWebhook);
 
 export default router;

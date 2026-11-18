@@ -69,7 +69,7 @@ export const handleCalendlyCallback = catchAsync(async (req, res, next) => {
 
     // Auto-register live webhook URL
     const baseUrl =
-      process.env.BASE_URL?.replace(/\/$/, "") || "http://localhost:9000";
+      process.env.BACKEND_URL?.replace(/\/$/, "") || "http://localhost:9000";
     const webhookUrl = `${baseUrl}/api/calendlys/webhook`;
 
     let webhookSubscriptionId = null;
