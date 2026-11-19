@@ -338,20 +338,42 @@ export const setupGoogleWebhookWatch = catchAsync(async (req, res, next) => {
 export const handleGoogleWebhook = catchAsync(async (req, res) => {
   const channelId = req.headers["x-goog-channel-id"];
   const resourceState = req.headers["x-goog-resource-state"];
+  const messageNumber = req.headers["x-goog-message-number"];
 
-  res.status(200).send("OK"); // Acknowledge Google immediately
+  console.log("[Webhook Hit]", { channelId, resourceState, messageNumber });
 
-  if (resourceState === "sync") return;
+  // Acknowledge Google immediately so it doesn't retry
+  res.status(200).send("OK");
+
+  if (!channelId || resourceState === "sync") {
+    console.log("[Webhook Skip] Sync handshake or missing channelId");
+    return;
+  }
 
   const connection = await CalendarConnection.findOne({
     webhookChannelId: channelId,
   });
-  if (!connection) return;
+
+  if (!connection) {
+    console.warn(
+      "[Webhook Miss] No CalendarConnection for channelId:",
+      channelId,
+    );
+    return;
+  }
 
   console.log(
-    `[Google Webhook] Change detected. Running background auto-sync...`,
+    "[Webhook Matched] Starting sync for business:",
+    connection.business,
   );
 
-  // Triggers the exact same sync workflow automatically!
-  await syncGoogleCalendarEventsForBusiness(connection.business);
+  try {
+    await syncGoogleCalendarEventsForBusiness(connection.business);
+    console.log(
+      "[Webhook Done] Sync completed for business:",
+      connection.business,
+    );
+  } catch (err) {
+    console.error("[Webhook Sync Error]:", err);
+  }
 });
