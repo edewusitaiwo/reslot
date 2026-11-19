@@ -2,13 +2,13 @@ import axios from "axios";
 import Business from "../models/Business.js";
 import CalendarConnection from "../models/CalendarConnection.js";
 import Appointment from "../models/Appointment.js";
-import Client from "../models/Client.js";
-import { decryptToken } from "../utils/encryption.js";
+import { decryptToken, encryptToken } from "../utils/encryption.js";
 import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
 
 const CALENDLY_API_BASE = "https://api.calendly.com";
+const CALENDLY_AUTH_BASE = "https://auth.calendly.com";
 
 const getCalendlyClient = (accessToken) =>
   axios.create({
@@ -19,11 +19,68 @@ const getCalendlyClient = (accessToken) =>
     },
   });
 
+export const refreshCalendlyAccessToken = async (connection) => {
+  const decryptedRefreshToken = decryptToken(connection.refreshToken);
+
+  if (!decryptedRefreshToken || decryptedRefreshToken === "N/A") {
+    throw new AppError(
+      "Calendly refresh token missing. Please reconnect Calendly.",
+      401,
+    );
+  }
+
+  const params = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: process.env.CALENDLY_CLIENT_ID,
+    client_secret: process.env.CALENDLY_CLIENT_SECRET,
+    refresh_token: decryptedRefreshToken,
+  });
+
+  const tokenRes = await axios.post(
+    `${CALENDLY_AUTH_BASE}/oauth/token`,
+    params.toString(),
+    {
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+    },
+  );
+
+  const { access_token, refresh_token, expires_in } = tokenRes.data;
+
+  connection.accessToken = encryptToken(access_token);
+  if (refresh_token) {
+    connection.refreshToken = encryptToken(refresh_token);
+  }
+  connection.tokenExpiresAt = new Date(
+    Date.now() + (expires_in || 7200) * 1000,
+  );
+  await connection.save();
+
+  console.log(
+    `[Calendly Auth] Access token refreshed for business: ${connection.business}`,
+  );
+
+  return access_token;
+};
+
+const getValidCalendlyAccessToken = async (connection) => {
+  const isExpired =
+    !connection.tokenExpiresAt ||
+    new Date(connection.tokenExpiresAt).getTime() - Date.now() < 60 * 1000;
+
+  if (isExpired) {
+    return await refreshCalendlyAccessToken(connection);
+  }
+
+  return decryptToken(connection.accessToken);
+};
+
 export const subscribeCalendlyWebhook = async (businessId) => {
   const connection = await CalendarConnection.findOne({
     business: businessId,
     provider: "calendly",
-  }).select("+accessToken");
+  }).select("+accessToken +refreshToken");
 
   if (!connection || connection.status !== "active") {
     console.warn(
@@ -32,17 +89,29 @@ export const subscribeCalendlyWebhook = async (businessId) => {
     return;
   }
 
-  const accessToken = decryptToken(connection.accessToken);
-  const calendlyApi = getCalendlyClient(accessToken);
+  let accessToken = await getValidCalendlyAccessToken(connection);
+  let calendlyApi = getCalendlyClient(accessToken);
 
-  // 1. Fetch current Calendly user & organization URIs if missing
+  // 1. Fetch current Calendly user & organization URIs (retry once on 401)
   let organizationUri = connection.syncMetadata?.organizationUri;
   let userUri = connection.syncMetadata?.userUri;
 
   if (!organizationUri || !userUri) {
-    const meRes = await calendlyApi.get("/users/me");
-    userUri = meRes.data?.resource?.uri;
-    organizationUri = meRes.data?.resource?.current_organization;
+    try {
+      const meRes = await calendlyApi.get("/users/me");
+      userUri = meRes.data?.resource?.uri;
+      organizationUri = meRes.data?.resource?.current_organization;
+    } catch (err) {
+      if (err.response?.status === 401) {
+        accessToken = await refreshCalendlyAccessToken(connection);
+        calendlyApi = getCalendlyClient(accessToken);
+        const meRes = await calendlyApi.get("/users/me");
+        userUri = meRes.data?.resource?.uri;
+        organizationUri = meRes.data?.resource?.current_organization;
+      } else {
+        throw err;
+      }
+    }
   }
 
   // 2. Clean up any previous webhook subscription to avoid duplicate pings
@@ -60,7 +129,7 @@ export const subscribeCalendlyWebhook = async (businessId) => {
     }
   }
 
-  // 3. Register new webhook subscription with businessId in query for instant lookup
+  // 3. Register new webhook subscription with businessId in query
   const webhookUrl = `${process.env.BACKEND_URL}/api/calendars/calendly/webhook?businessId=${businessId}`;
 
   const subRes = await calendlyApi.post("/webhook_subscriptions", {
