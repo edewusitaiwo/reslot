@@ -3,11 +3,13 @@ import { protect } from "../middleware/authMiddleware.js";
 import {
   redirectToCalendly,
   handleCalendlyCallback,
-  handleCalendlyWebhook,
   getBusinessAppointments,
   getCalendlyCalendarEvents,
 } from "../controllers/calendyIntegration.controller.js";
-import { setupCalendlyWebhookWatch } from "../webhook/calendly.webhook.js";
+import {
+  handleCalendlyWebhook,
+  setupCalendlyWebhookWatch,
+} from "../webhook/calendly.webhook.js";
 
 const router = express.Router();
 
