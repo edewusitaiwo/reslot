@@ -12,7 +12,10 @@ import { decryptToken } from "../utils/encryption.js";
 import Appointment from "../models/Appointment.js";
 import Client from "../models/Client.js";
 import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
-import { syncGoogleCalendarEventsForBusiness } from "../helpers/google.helper.js";
+import {
+  renewExpiringGoogleWebhooks,
+  syncGoogleCalendarEventsForBusiness,
+} from "../helpers/google.helper.js";
 import { watchGoogleCalendar } from "../services/googleCalendar.service.js";
 
 export const oauthStateStore = new Map();
@@ -376,4 +379,20 @@ export const handleGoogleWebhook = catchAsync(async (req, res) => {
   } catch (err) {
     console.error("[Webhook Sync Error]:", err);
   }
+});
+
+export const triggerWebhookRenewalCron = catchAsync(async (req, res, next) => {
+  const cronSecret = req.headers["x-cron-secret"];
+
+  if (!process.env.CRON_SECRET || cronSecret !== process.env.CRON_SECRET) {
+    return next(new AppError("Unauthorized cron trigger", 401));
+  }
+
+  const summary = await renewExpiringGoogleWebhooks();
+
+  res.status(200).json({
+    success: true,
+    message: "Google Calendar webhook renewal job completed",
+    data: summary,
+  });
 });

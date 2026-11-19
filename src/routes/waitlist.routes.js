@@ -1,6 +1,6 @@
 import express from "express";
 import {
-  addToWaitlist,
+  joinWaitlist,
   getWaitlistEntries,
   updateWaitlistEntry,
   deleteWaitlistEntry,
@@ -9,9 +9,9 @@ import { protect } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.use(protect);
+router.route("/").post(joinWaitlist).get(getWaitlistEntries);
 
-router.route("/").post(addToWaitlist).get(getWaitlistEntries);
+router.use(protect);
 
 router.route("/:id").patch(updateWaitlistEntry).delete(deleteWaitlistEntry);
 

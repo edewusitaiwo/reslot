@@ -12,21 +12,12 @@ const recoveryOfferSchema = new mongoose.Schema(
       ref: "Recovery",
       required: [true, "A recovery offer must reference a recovery process"],
     },
-    client: {
-      type: mongoose.Schema.ObjectId,
-      ref: "Client",
-      required: [true, "A recovery offer must reference a client"],
-    },
     waitlistEntry: {
       type: mongoose.Schema.ObjectId,
       ref: "Waitlist",
       required: [true, "A recovery offer must reference a waitlist entry"],
     },
-    appointmentSlot: {
-      startTime: { type: Date, required: true },
-      endTime: { type: Date, required: true },
-      serviceName: { type: String, required: true },
-    },
+
     status: {
       type: String,
       enum: {
@@ -35,13 +26,6 @@ const recoveryOfferSchema = new mongoose.Schema(
       },
       default: "pending",
     },
-    expiresAt: {
-      type: Date,
-      required: [true, "A recovery offer must have an expiration date"],
-    },
-    respondedAt: {
-      type: Date,
-    },
   },
   {
     timestamps: true,
@@ -49,7 +33,7 @@ const recoveryOfferSchema = new mongoose.Schema(
 );
 
 // Indexes for quick lookups and expiration jobs
-recoveryOfferSchema.index({ business: 1, recovery: 1, client: 1 });
+recoveryOfferSchema.index({ business: 1, recovery: 1, waitlistEntry: 1 });
 recoveryOfferSchema.index({ status: 1, expiresAt: 1 });
 
 const RecoveryOffer = mongoose.model("RecoveryOffer", recoveryOfferSchema);

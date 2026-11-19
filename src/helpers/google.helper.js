@@ -190,3 +190,45 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
   connection.lastSyncedAt = new Date();
   await connection.save();
 };
+
+export const renewExpiringGoogleWebhooks = async () => {
+  const threshold = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours ahead
+
+  const expiringConnections = await CalendarConnection.find({
+    provider: "google",
+    status: "active",
+    $or: [
+      { webhookExpiration: { $lte: threshold } },
+      { webhookExpiration: { $exists: false } },
+      { webhookExpiration: null },
+      { webhookChannelId: { $exists: false } },
+      { webhookChannelId: null },
+    ],
+  });
+
+  let renewed = 0;
+  let failed = 0;
+
+  for (const conn of expiringConnections) {
+    try {
+      await watchGoogleCalendar(conn.business);
+      renewed += 1;
+    } catch (err) {
+      failed += 1;
+      console.error(
+        `[Webhook Renewal Failed] business: ${conn.business}`,
+        err.message,
+      );
+    }
+  }
+
+  console.log(
+    `[Webhook Renewal Summary] checked: ${expiringConnections.length}, renewed: ${renewed}, failed: ${failed}`,
+  );
+
+  return {
+    checked: expiringConnections.length,
+    renewed,
+    failed,
+  };
+};

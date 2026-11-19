@@ -73,6 +73,8 @@ const calendarConnectionSchema = new mongoose.Schema(
       channelId: { type: String },
       resourceId: { type: String },
       channelExpiresAt: { type: Date },
+      userUri: { type: String, default: null },
+      webhookSigningKey: { type: String, default: null, select: false },
     },
   },
   {

@@ -7,42 +7,9 @@ const waitlistSchema = new mongoose.Schema(
       ref: "Business",
       required: [true, "A waitlist entry must belong to a business tenant"],
     },
-    client: {
-      type: mongoose.Schema.ObjectId,
-      ref: "Client",
-      required: [true, "A waitlist entry must reference a client"],
-    },
-    serviceName: {
-      type: String,
-      required: [true, "Please specify the requested service name"],
-      trim: true,
-    },
-    preferredDays: {
-      type: [String],
-      enum: {
-        values: [
-          "monday",
-          "tuesday",
-          "wednesday",
-          "thursday",
-          "friday",
-          "saturday",
-          "sunday",
-          "any",
-        ],
-        message: "{VALUE} is not a valid day option",
-      },
-      default: ["any"],
-    },
-    preferredTime: {
-      type: String,
-      trim: true,
-      default: "any",
-    },
-    availability: {
-      type: String,
-      trim: true,
-    },
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, lowercase: true, trim: true },
+    phone: { type: String, trim: true, default: "" },
     status: {
       type: String,
       enum: {
@@ -50,13 +17,6 @@ const waitlistSchema = new mongoose.Schema(
         message: "{VALUE} is not a valid waitlist status",
       },
       default: "active",
-    },
-    notes: {
-      type: String,
-      trim: true,
-    },
-    expiresAt: {
-      type: Date,
     },
   },
   {

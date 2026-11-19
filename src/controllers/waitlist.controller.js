@@ -1,51 +1,51 @@
 import Waitlist from "../models/Waitlist.js";
-import Client from "../models/Client.js";
 import Business from "../models/Business.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
 
-export const addToWaitlist = catchAsync(async (req, res, next) => {
-  const {
-    client: clientId,
-    serviceName,
-    preferredDays,
-    preferredTime,
-    availability,
-    notes,
-    expiresAt,
-  } = req.body;
+export const joinWaitlist = catchAsync(async (req, res, next) => {
+  const { businessId, name, email, phone } = req.body;
 
-  const business = await Business.findOne({ owner: req.user._id });
-  if (!business) {
-    return next(new AppError("No business profile found for this user", 404));
+  if (!businessId || !name || !email) {
+    return next(new AppError("Business, name, and email are required", 400));
   }
 
-  const clientExists = await Client.findOne({
-    _id: clientId,
+  const business = await Business.findById(businessId);
+  if (!business) {
+    return next(new AppError("Business not found", 404));
+  }
+
+  const normalizedEmail = email.toLowerCase().trim();
+
+  const existingEntry = await Waitlist.findOne({
     business: business._id,
+    email: normalizedEmail,
+    status: "active",
   });
-  if (!clientExists) {
-    return next(
-      new AppError("Client not found under this business profile", 404),
-    );
+
+  if (existingEntry) {
+    return res.status(200).json({
+      success: true,
+      message: "You are already on the waitlist",
+      data: {
+        waitlist: existingEntry,
+      },
+    });
   }
 
   const waitlistEntry = await Waitlist.create({
     business: business._id,
-    client: clientId,
-    serviceName,
-    preferredDays,
-    preferredTime,
-    availability,
-    notes,
-    expiresAt,
+    name: name.trim(),
+    email: normalizedEmail,
+    phone: (phone || "").trim(),
+    status: "active",
   });
 
   res.status(201).json({
     success: true,
-    message: "Client added to waitlist successfully",
+    message: "Successfully joined the waitlist",
     data: {
-      waitlistEntry,
+      waitlist: waitlistEntry,
     },
   });
 });

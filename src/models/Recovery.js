@@ -1,5 +1,20 @@
 import mongoose from "mongoose";
 
+const recoveryCandidateSchema = new mongoose.Schema(
+  {
+    waitlistEntry: {
+      type: mongoose.Schema.ObjectId,
+      ref: "Waitlist",
+      required: true,
+    },
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, lowercase: true, trim: true },
+    phone: { type: String, trim: true, default: "" },
+    score: { type: Number, default: 0 },
+  },
+  { _id: false },
+);
+
 const recoverySchema = new mongoose.Schema(
   {
     business: {
@@ -37,32 +52,27 @@ const recoverySchema = new mongoose.Schema(
       },
       default: "pending",
     },
-    eligibleCandidates: [
-      {
-        client: {
-          type: mongoose.Schema.ObjectId,
-          ref: "Client",
-        },
-        waitlistEntry: {
-          type: mongoose.Schema.ObjectId,
-          ref: "Waitlist",
-        },
-        score: { type: Number, default: 0 },
-      },
-    ],
+    eligibleCandidates: [recoveryCandidateSchema],
     selectedCandidate: {
-      client: {
-        type: mongoose.Schema.ObjectId,
-        ref: "Client",
-      },
       waitlistEntry: {
         type: mongoose.Schema.ObjectId,
         ref: "Waitlist",
       },
+      name: { type: String, trim: true },
+      email: { type: String, lowercase: true, trim: true },
+      phone: { type: String, trim: true, default: "" },
     },
     acceptedCandidate: {
-      type: mongoose.Schema.ObjectId,
-      ref: "Client",
+      waitlistEntry: {
+        type: mongoose.Schema.ObjectId,
+        ref: "Waitlist",
+      },
+      client: {
+        type: mongoose.Schema.ObjectId,
+        ref: "Client",
+      },
+      name: { type: String, trim: true },
+      email: { type: String, lowercase: true, trim: true },
     },
     recoveryResult: {
       type: String,
