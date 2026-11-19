@@ -130,7 +130,7 @@ export const subscribeCalendlyWebhook = async (businessId) => {
   }
 
   // 3. Register new webhook subscription with businessId in query
-  const webhookUrl = `${process.env.BACKEND_URL}/api/calendly/webhook?businessId=${businessId}`;
+  const webhookUrl = `${process.env.BACKEND_URL}/api/calendlys/webhook?businessId=${businessId}`;
 
   const subRes = await calendlyApi.post("/webhook_subscriptions", {
     url: webhookUrl,
