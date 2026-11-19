@@ -128,7 +128,12 @@ export const watchGoogleCalendar = async (businessId) => {
     provider: "google",
   }).select("+accessToken +refreshToken");
 
-  if (!connection || connection.status !== "active") return;
+  if (!connection || connection.status !== "active") {
+    console.warn(
+      `[Google Webhook] Skipping watch; no active connection for business: ${businessId}`,
+    );
+    return;
+  }
 
   const oauth2Client = createGoogleOAuthClient();
   oauth2Client.setCredentials({
@@ -138,6 +143,22 @@ export const watchGoogleCalendar = async (businessId) => {
 
   const calendarApi = google.calendar({ version: "v3", auth: oauth2Client });
 
+  if (connection.webhookChannelId && connection.webhookResourceId) {
+    try {
+      await calendarApi.channels.stop({
+        requestBody: {
+          id: connection.webhookChannelId,
+          resourceId: connection.webhookResourceId,
+        },
+      });
+    } catch (err) {
+      console.warn(
+        "[Google Webhook] Previous channel stop skipped:",
+        err.message,
+      );
+    }
+  }
+
   const channelId = `reslot-sync-${businessId}-${Date.now()}`;
 
   const response = await calendarApi.events.watch({
@@ -145,20 +166,19 @@ export const watchGoogleCalendar = async (businessId) => {
     requestBody: {
       id: channelId,
       type: "web_hook",
-      address: `${process.env.BACKEND_URL}/api/calendars/webhook`, // Your public HTTPS webhook URL
-      // Optional expiration (Google max is usually 7 days, so you'll want a cron job to renew this weekly)
+      address: `${process.env.BACKEND_URL}/api/calendars/webhook`,
     },
   });
 
-  // Save channel info to connection schema for future renewals
   connection.webhookChannelId = channelId;
   connection.webhookResourceId = response.data.resourceId;
-  connection.webhookExpiration = new Date(
-    parseInt(response.data.expiration, 10),
-  );
+  connection.webhookExpiration = response.data.expiration
+    ? new Date(parseInt(response.data.expiration, 10))
+    : undefined;
+
   await connection.save();
 
   console.log(
-    `[Google Webhook] Watch channel established for business: ${businessId}`,
+    `[Google Webhook] Watch channel established for business: ${businessId} | channelId: ${connection.webhookChannelId}`,
   );
 };

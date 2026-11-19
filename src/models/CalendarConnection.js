@@ -55,6 +55,16 @@ const calendarConnectionSchema = new mongoose.Schema(
     lastSyncedAt: {
       type: Date,
     },
+    webhookChannelId: {
+      type: String,
+      index: true,
+    },
+    webhookResourceId: {
+      type: String,
+    },
+    webhookExpiration: {
+      type: Date,
+    },
     syncMetadata: {
       organizationUri: { type: String, default: null },
       webhookSubscriptionId: { type: String, default: null },
