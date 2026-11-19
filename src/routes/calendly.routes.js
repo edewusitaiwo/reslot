@@ -7,15 +7,18 @@ import {
   getBusinessAppointments,
   getCalendlyCalendarEvents,
 } from "../controllers/calendyIntegration.controller.js";
+import { setupCalendlyWebhookWatch } from "../webhook/calendly.webhook.js";
 
 const router = express.Router();
 
 router.get("/appointments", protect, getBusinessAppointments);
 router.get("/events", protect, getCalendlyCalendarEvents);
 
-router.post("/webhook", handleCalendlyWebhook);
 router.get("/callback", handleCalendlyCallback);
 
 router.get("/auth", protect, redirectToCalendly);
+
+router.post("/watch", protect, setupCalendlyWebhookWatch);
+router.post("/webhook", handleCalendlyWebhook);
 
 export default router;

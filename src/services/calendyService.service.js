@@ -1,5 +1,4 @@
 import axios from "axios";
-import CalendarConnection from "../models/CalendarConnection.js";
 
 const CALENDLY_API_BASE = "https://api.calendly.com";
 const CALENDLY_AUTH_BASE = "https://auth.calendly.com";
