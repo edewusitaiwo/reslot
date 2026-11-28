@@ -10,7 +10,7 @@ const appointmentSchema = new mongoose.Schema(
     client: {
       type: mongoose.Schema.ObjectId,
       ref: "Client",
-      required: true,
+      required: false,
     },
     clientName: { type: String }, // Not required
     clientEmail: { type: String, lowercase: true, trim: true }, // Not required
