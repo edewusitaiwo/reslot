@@ -243,9 +243,8 @@ export const handleCalendlyWebhook = catchAsync(async (req, res) => {
       if (!existing) {
         await Appointment.create({
           business: connection.business,
-          client: client._id,
-          clientName: client.name,
-          clientEmail: client.email,
+          clientName,
+          clientEmail,
           appointmentName,
           startTime: new Date(startTime),
           endTime: new Date(endTime),
