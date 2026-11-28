@@ -69,7 +69,7 @@ export const registerCalendlyWebhook = async (
 
     // 2. Delete ANY previous ReSlot webhook regardless of old tunnel subdomain
     for (const hook of existingHooks) {
-      if (hook.callback_url?.includes("/calendly/webhook")) {
+      if (hook.callback_url?.includes("/calendlys/webhook")) {
         const hookUuid = hook.uri.split("/").pop();
         await axios.delete(
           `${CALENDLY_API_BASE}/webhook_subscriptions/${hookUuid}`,

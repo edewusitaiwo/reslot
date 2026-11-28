@@ -4,17 +4,119 @@ import axios from "axios";
 import AppError from "../utils/AppError.js";
 import Business from "../models/Business.js";
 import CalendarConnection from "../models/CalendarConnection.js";
-import Client from "../models/Client.js";
 import Appointment from "../models/Appointment.js";
 import {
   exchangeCalendlyCodeForToken,
   getCalendlyUser,
   registerCalendlyWebhook,
 } from "../services/calendyService.service.js";
-import { decryptToken } from "../utils/encryption.js";
+import { decryptToken, encryptToken } from "../utils/encryption.js";
 import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
 
 const CALENDLY_AUTH_BASE = "https://auth.calendly.com";
+const CALENDLY_API_BASE = "https://api.calendly.com";
+
+export const refreshCalendlyAccessToken = async (connection) => {
+  const decryptedRefreshToken = decryptToken(connection.refreshToken);
+
+  if (!decryptedRefreshToken || decryptedRefreshToken === "N/A") {
+    throw new AppError(
+      "Calendly refresh token missing. Please reconnect Calendly.",
+      401,
+    );
+  }
+
+  const params = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: process.env.CALENDLY_CLIENT_ID,
+    client_secret: process.env.CALENDLY_CLIENT_SECRET,
+    refresh_token: decryptedRefreshToken,
+  });
+
+  try {
+    const tokenRes = await axios.post(
+      `${CALENDLY_AUTH_BASE}/oauth/token`,
+      params.toString(),
+      {
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+      },
+    );
+
+    const { access_token, refresh_token, expires_in } = tokenRes.data;
+
+    connection.accessToken = encryptToken(access_token);
+    if (refresh_token) {
+      connection.refreshToken = encryptToken(refresh_token);
+    }
+    connection.tokenExpiresAt = new Date(
+      Date.now() + (expires_in || 7200) * 1000,
+    );
+    await connection.save();
+
+    return access_token;
+  } catch (err) {
+    console.error(
+      "[Calendly OAuth Refresh Failed]:",
+      err.response?.data || err.message,
+    );
+    throw new AppError(
+      err.response?.data?.error_description ||
+        err.response?.data?.error ||
+        "Failed to refresh Calendly token. Please reconnect Calendly.",
+      401,
+    );
+  }
+};
+
+export const getValidCalendlyAccessToken = async (connection) => {
+  const currentAccessToken = connection.accessToken
+    ? decryptToken(connection.accessToken)
+    : null;
+
+  const isExpired =
+    !connection.tokenExpiresAt ||
+    new Date(connection.tokenExpiresAt).getTime() - Date.now() < 60 * 1000;
+
+  if (!currentAccessToken && connection.refreshToken) {
+    return await refreshCalendlyAccessToken(connection);
+  }
+
+  if (isExpired && currentAccessToken) {
+    try {
+      return await refreshCalendlyAccessToken(connection);
+    } catch {
+      // Fallback to existing accessToken; caller will retry refresh if Calendly returns 401
+      return currentAccessToken;
+    }
+  }
+
+  return currentAccessToken;
+};
+
+const calendlyGetWithRefresh = async (connection, url, params = {}) => {
+  let accessToken = await getValidCalendlyAccessToken(connection);
+
+  const runRequest = (token) =>
+    axios.get(`${CALENDLY_API_BASE}${url}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      params,
+    });
+
+  try {
+    return await runRequest(accessToken);
+  } catch (err) {
+    if (err.response?.status === 401) {
+      accessToken = await refreshCalendlyAccessToken(connection);
+      return await runRequest(accessToken);
+    }
+    throw err;
+  }
+};
 
 export const redirectToCalendly = catchAsync(async (req, res, next) => {
   const clientId = process.env.CALENDLY_CLIENT_ID;
@@ -145,7 +247,7 @@ export const getBusinessAppointments = catchAsync(async (req, res, next) => {
 });
 
 export const getCalendlyCalendarEvents = catchAsync(async (req, res, next) => {
-  const { timeMin, timeMax } = req.query;
+  const { timeMin, timeMax, status = "active", pageToken } = req.query;
 
   const business = await Business.findOne({ owner: req.user._id });
   if (!business) {
@@ -155,7 +257,7 @@ export const getCalendlyCalendarEvents = catchAsync(async (req, res, next) => {
   const connection = await CalendarConnection.findOne({
     business: business._id,
     provider: "calendly",
-  }).select("+accessToken");
+  }).select("+accessToken +refreshToken");
 
   if (!connection || connection.status !== "active") {
     return next(
@@ -176,44 +278,108 @@ export const getCalendlyCalendarEvents = catchAsync(async (req, res, next) => {
     );
   }
 
-  const decryptedAccessToken = decryptToken(connection.accessToken);
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-  const response = await axios.get(
-    "https://api.calendly.com/scheduled_events",
-    {
-      headers: {
-        Authorization: `Bearer ${decryptedAccessToken}`,
-        "Content-Type": "application/json",
-      },
-      params: {
-        organization: orgUri,
-        min_start_time: timeMin || new Date().toISOString(),
-        ...(timeMax && { max_start_time: timeMax }),
-        status: "active",
-      },
-    },
+  const params = {
+    organization: orgUri,
+    status,
+    count: 100,
+    ...(timeMin && { min_start_time: timeMin }),
+    ...(timeMax && { max_start_time: timeMax }),
+    ...(pageToken && { page_token: pageToken }),
+  };
+
+  const response = await calendlyGetWithRefresh(
+    connection,
+    "/scheduled_events",
+    params,
   );
 
-  const events = (response.data.collection || []).map((event) => ({
-    externalEventId: event.uri.split("/").pop(),
-    serviceName: event.name || "Calendly Meeting",
-    startTime: event.start_time,
-    endTime: event.end_time,
-    status: event.status === "active" ? "booked" : event.status,
-    description: event.description_plain || "",
-    creator:
-      event.event_memberships?.[0]?.user_email || connection.accountEmail,
-  }));
+  // Exclude events already saved through Google Calendar
+  const googleCalendarAppointments = await Appointment.find({
+    business: business._id,
+    source: "google_calendar",
+  }).select("externalEventId googleEventId startTime endTime");
+
+  const googleIds = new Set(
+    googleCalendarAppointments
+      .flatMap((appt) => [appt.externalEventId, appt.googleEventId])
+      .filter(Boolean),
+  );
+
+  const googleSlots = new Set(
+    googleCalendarAppointments
+      .filter((appt) => appt.startTime && appt.endTime)
+      .map(
+        (appt) =>
+          `${new Date(appt.startTime).toISOString()}_${new Date(appt.endTime).toISOString()}`,
+      ),
+  );
+
+  const rawEvents = response.data.collection || [];
+  const savedAppointments = [];
+
+  for (const event of rawEvents) {
+    // Only include events created/added in the last 30 days
+    const createdAt = event.created_at ? new Date(event.created_at) : null;
+    if (!createdAt || createdAt < thirtyDaysAgo) {
+      continue;
+    }
+
+    const externalEventId = event.uri.split("/").pop();
+    const startIso = new Date(event.start_time).toISOString();
+    const endIso = new Date(event.end_time).toISOString();
+    const slotKey = `${startIso}_${endIso}`;
+
+    if (googleIds.has(externalEventId) || googleSlots.has(slotKey)) {
+      continue;
+    }
+
+    let invitee = null;
+    try {
+      const inviteesRes = await calendlyGetWithRefresh(
+        connection,
+        `/scheduled_events/${externalEventId}/invitees`,
+        { count: 1 },
+      );
+      invitee = inviteesRes.data?.collection?.[0] || null;
+    } catch {
+      invitee = null;
+    }
+
+    const appointmentPayload = {
+      business: business._id,
+      clientName: invitee?.name || "Calendly Invitee",
+      clientEmail: (invitee?.email || "").toLowerCase().trim(),
+      appointmentName: event.name || "Calendly Meeting",
+      startTime: new Date(event.start_time),
+      endTime: new Date(event.end_time),
+      status: event.status === "active" ? "booked" : "cancelled",
+      source: "calendly",
+      externalEventId,
+      cancelUrl: invitee?.cancel_url || "",
+      notes: event.description_plain || "",
+    };
+
+    const savedAppointment = await Appointment.findOneAndUpdate(
+      { business: business._id, externalEventId },
+      { $set: appointmentPayload },
+      { new: true, upsert: true, setDefaultsOnInsert: true },
+    );
+
+    savedAppointments.push(savedAppointment);
+  }
 
   connection.lastSyncedAt = new Date();
   await connection.save();
 
   res.status(200).json({
     success: true,
-    results: events.length,
+    results: savedAppointments.length,
+    nextPageToken: response.data.pagination?.next_page_token || null,
     data: {
       organizationUri: orgUri,
-      events,
+      events: savedAppointments,
     },
   });
 });

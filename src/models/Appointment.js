@@ -35,7 +35,7 @@ const appointmentSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-appointmentSchema.pre("validate", async function (next) {
+appointmentSchema.pre("validate", async function () {
   if (this.business && this.client) {
     const Client = mongoose.models.Client || mongoose.model("Client");
     const clientDoc = await Client.findOne({
@@ -43,10 +43,8 @@ appointmentSchema.pre("validate", async function (next) {
       business: this.business,
     });
     if (!clientDoc) {
-      return next(
-        new Error(
-          "Validation error: The specified client does not belong to this business tenant",
-        ),
+      return new Error(
+        "Validation error: The specified client does not belong to this business tenant",
       );
     }
   }
