@@ -17,9 +17,9 @@ export const findEligibleWaitlistCandidates = async (
       { expiresAt: null },
       { expiresAt: { $gt: now } },
     ],
-    createdAt: { $gte: appointment.createdAt },
+    updatedAt: { $gte: appointment.createdAt },
   })
-    .sort({ createdAt: 1 })
+    .sort({ updatedAt: 1 })
     .limit(5);
 
   return waitlistEntries.map((entry) => ({
