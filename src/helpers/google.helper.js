@@ -154,24 +154,23 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
       );
     if (cancelMatch && cancelMatch[1]) cancelUrl = cancelMatch[1].trim();
 
-    let client = await Client.findOne({
-      business: business._id,
-      email: clientEmail,
-    });
-    if (!client) {
-      client = await Client.create({
-        business: business._id,
-        name: clientName,
-        email: clientEmail,
-      });
-    }
+    // let client = await Client.findOne({
+    //   business: business._id,
+    //   email: clientEmail,
+    // });
+    // if (!client) {
+    //   client = await Client.create({
+    //     business: business._id,
+    //     name: clientName,
+    //     email: clientEmail,
+    //   });
+    // }
 
     if (!appointment) {
       await Appointment.create({
         business: business._id,
-        client: client._id,
-        clientName: client.name,
-        clientEmail: client.email,
+        clientName: clientName,
+        clientEmail: clientEmail,
         appointmentName,
         startTime: new Date(startTime),
         endTime: new Date(endTime),
