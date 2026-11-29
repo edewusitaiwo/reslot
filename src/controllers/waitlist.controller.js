@@ -3,6 +3,8 @@ import Business from "../models/Business.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
 
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+
 export const joinWaitlist = catchAsync(async (req, res, next) => {
   const { businessId, name, email, phone } = req.body;
 
@@ -16,17 +18,28 @@ export const joinWaitlist = catchAsync(async (req, res, next) => {
   }
 
   const normalizedEmail = email.toLowerCase().trim();
+  const normalizedPhone = (phone || "").trim();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + TWENTY_FOUR_HOURS_MS);
 
   const existingEntry = await Waitlist.findOne({
     business: business._id,
     email: normalizedEmail,
-    status: "active",
   });
 
   if (existingEntry) {
+    existingEntry.name = name.trim();
+    if (phone !== undefined) {
+      existingEntry.phone = normalizedPhone;
+    }
+    existingEntry.status = "active";
+    existingEntry.createdAt = now;
+    existingEntry.expiresAt = expiresAt;
+    await existingEntry.save();
+
     return res.status(200).json({
       success: true,
-      message: "You are already on the waitlist",
+      message: "Waitlist entry updated",
       data: {
         waitlist: existingEntry,
       },
@@ -37,8 +50,10 @@ export const joinWaitlist = catchAsync(async (req, res, next) => {
     business: business._id,
     name: name.trim(),
     email: normalizedEmail,
-    phone: (phone || "").trim(),
+    phone: normalizedPhone,
     status: "active",
+    createdAt: now,
+    expiresAt,
   });
 
   res.status(201).json({

@@ -55,6 +55,9 @@ export const handleAppointmentCancellation = async (
     return existingRecovery;
   }
 
+  // Flip any active waitlist entries older than 24 hours to "cancelled" before matching
+  await expireStaleWaitlistEntries(businessId);
+
   // Get up to 5 earliest active waitlist entries who joined between booking & cancellation
   const eligibleCandidates = await findEligibleWaitlistCandidates(
     appointment,

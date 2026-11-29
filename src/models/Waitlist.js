@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
+
 const waitlistSchema = new mongoose.Schema(
   {
     business: {
@@ -18,6 +20,10 @@ const waitlistSchema = new mongoose.Schema(
       },
       default: "active",
     },
+    expiresAt: {
+      type: Date,
+      default: () => new Date(Date.now() + TWENTY_FOUR_HOURS_MS),
+    },
   },
   {
     timestamps: true,
@@ -25,6 +31,7 @@ const waitlistSchema = new mongoose.Schema(
 );
 
 waitlistSchema.index({ business: 1, status: 1, serviceName: 1 });
+waitlistSchema.index({ status: 1, expiresAt: 1 });
 
 const Waitlist = mongoose.model("Waitlist", waitlistSchema);
 
