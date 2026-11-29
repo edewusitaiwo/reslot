@@ -1,6 +1,7 @@
 import Recovery from "../models/Recovery.js";
 import Appointment from "../models/Appointment.js";
 import Waitlist from "../models/Waitlist.js";
+import { expireStaleWaitlistEntries } from "../helpers/waitlist.helper.js";
 
 export const findEligibleWaitlistCandidates = async (
   appointment,
