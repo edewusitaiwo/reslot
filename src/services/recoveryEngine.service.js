@@ -2,6 +2,7 @@ import Recovery from "../models/Recovery.js";
 import Appointment from "../models/Appointment.js";
 import Waitlist from "../models/Waitlist.js";
 import { expireStaleWaitlistEntries } from "../helpers/waitlist.helper.js";
+import { expirePastDueRecoveries } from "../jobs/recoveryExpiration.job.js";
 
 export const findEligibleWaitlistCandidates = async (
   appointment,
@@ -43,6 +44,9 @@ export const handleAppointmentCancellation = async (
     return null;
   }
 
+  // Expire any past-due recoveries for this business first
+  await expirePastDueRecoveries(businessId);
+
   // Prevent duplicate recovery processes
   const existingRecovery = await Recovery.findOne({
     business: businessId,
@@ -54,6 +58,35 @@ export const handleAppointmentCancellation = async (
       `[Recovery Engine] Duplicate alert ignored. Recovery already exists for appointment ${appointment._id}`,
     );
     return existingRecovery;
+  }
+
+  const now = new Date();
+
+  // If the appointment startTime has already passed, mark recovery as expired immediately
+  if (new Date(appointment.startTime) <= now) {
+    const expiredRecovery = await Recovery.create({
+      business: businessId,
+      originalAppointment: appointment._id,
+      cancelledAppointmentDetails: {
+        appointmentName: appointment.appointmentName,
+        startTime: appointment.startTime,
+        endTime: appointment.endTime,
+        clientName:
+          appointment.clientName ||
+          appointment.client?.name ||
+          "Unknown Client",
+      },
+      eligibleCandidates: [],
+      status: "expired",
+      recoveryResult:
+        "Appointment start time had already passed upon cancellation",
+    });
+
+    console.log(
+      `[Recovery Engine] Recovery (${expiredRecovery._id}) created as expired — startTime (${appointment.startTime}) already passed.`,
+    );
+
+    return expiredRecovery;
   }
 
   // Flip any active waitlist entries older than 24 hours to "cancelled" before matching

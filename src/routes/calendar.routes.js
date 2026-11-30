@@ -8,7 +8,6 @@ import {
   getGoogleCalendarEvents,
   handleGoogleWebhook,
   setupGoogleWebhookWatch,
-  triggerWebhookRenewalCron,
 } from "../controllers/calendar.controller.js";
 import { protect } from "../middleware/authMiddleware.js";
 
@@ -17,8 +16,6 @@ const router = express.Router();
 router.get("/callback", googleAuthCallback);
 
 router.post("/webhook", handleGoogleWebhook);
-
-router.post("/webhooks/renew", triggerWebhookRenewalCron);
 
 router.use(protect);
 

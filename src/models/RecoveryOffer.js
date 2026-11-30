@@ -17,7 +17,11 @@ const recoveryOfferSchema = new mongoose.Schema(
       ref: "Waitlist",
       required: [true, "A recovery offer must reference a waitlist entry"],
     },
-
+    provider: {
+      type: String,
+      enum: ["google", "calendly"],
+      default: "google",
+    },
     status: {
       type: String,
       enum: {
@@ -25,6 +29,16 @@ const recoveryOfferSchema = new mongoose.Schema(
         message: "{VALUE} is not a valid recovery offer status",
       },
       default: "pending",
+    },
+    sentAt: {
+      type: Date,
+    },
+    claimedAt: {
+      type: Date,
+    },
+    expiresAt: {
+      type: Date,
+      required: [true, "A recovery offer must have an expiration time"],
     },
   },
   {

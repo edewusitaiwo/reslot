@@ -15,6 +15,11 @@ const appointmentSchema = new mongoose.Schema(
     clientName: { type: String }, // Not required
     clientEmail: { type: String, lowercase: true, trim: true }, // Not required
     appointmentName: { type: String, required: true },
+    bookingUrl: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     startTime: { type: Date, required: true },
     endTime: { type: Date, required: true },
     status: {
