@@ -5,7 +5,6 @@ import CalendarConnection from "../models/CalendarConnection.js";
 import { decryptToken } from "../utils/encryption.js";
 import Appointment from "../models/Appointment.js";
 import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
-import Client from "../models/Client.js";
 
 export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
   const business = await Business.findById(businessId);
@@ -69,9 +68,7 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
           `[Google Sync] Event cancelled via webhook/sync: ${event.id}`,
         );
 
-        if (new Date(appointment.startTime) > new Date()) {
-          await handleAppointmentCancellation(appointment._id, business._id);
-        }
+        await handleAppointmentCancellation(appointment._id, business._id);
       }
       continue;
     }
@@ -113,7 +110,7 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
         .trim();
     }
 
-    // Extract Client Details & Cancel URL (same logic as before)
+    // Extract Client Details & Cancel URL
     let clientEmail = "";
     let clientName = "";
     const cleanText = rawDescription.replace(/<[^>]*>/g, "");
@@ -154,17 +151,42 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
       );
     if (cancelMatch && cancelMatch[1]) cancelUrl = cancelMatch[1].trim();
 
-    // let client = await Client.findOne({
-    //   business: business._id,
-    //   email: clientEmail,
-    // });
-    // if (!client) {
-    //   client = await Client.create({
-    //     business: business._id,
-    //     name: clientName,
-    //     email: clientEmail,
-    //   });
-    // }
+    // 1. Try extracting a Google Appointment Schedule URL directly from the event
+    let bookingUrl = "";
+    const bookingMatch = rawDescription.match(
+      /https:\/\/(?:calendar\.google\.com\/calendar\/appointments\/schedules\/[^\s<"']+|calendar\.app\.google\/[^\s<"']+)/i,
+    );
+
+    if (bookingMatch) {
+      bookingUrl = bookingMatch[0].trim();
+    } else if (
+      event.source?.url &&
+      /calendar\.(google\.com\/calendar\/appointments|app\.google)/i.test(
+        event.source.url,
+      )
+    ) {
+      bookingUrl = event.source.url.trim();
+    }
+
+    // 2. Fallback to CalendarConnection bookingLinks or defaultBookingUrl if not in event
+    if (!bookingUrl) {
+      const matchedLink = (connection.bookingLinks || []).find(
+        (link) =>
+          link.appointmentName.toLowerCase() === appointmentName.toLowerCase(),
+      );
+      bookingUrl =
+        matchedLink?.bookingUrl || connection.defaultBookingUrl || "";
+    }
+
+    console.log("[Google Sync Debug]", {
+      eventId: event.id,
+      summary: event.summary,
+      eventType: event.eventType,
+      source: event.source || null,
+      rawDescription,
+      extractedCancelUrl: cancelUrl,
+      extractedBookingUrl: bookingUrl,
+    });
 
     if (!appointment) {
       await Appointment.create({
@@ -181,6 +203,7 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
         externalEventId: event.id,
         googleEventId: event.id,
         cancelUrl,
+        bookingUrl,
         notes: rawDescription.trim(),
       });
     }

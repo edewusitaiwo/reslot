@@ -307,6 +307,7 @@ export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
         status: app.status,
         source: app.source,
         cancelUrl: app.cancelUrl || "",
+        bookingUrl: app.bookingUrl || "",
         client: {
           id: app.client?._id || app.client,
           name: app.clientName || app.client?.name || "",
