@@ -178,7 +178,7 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
       },
       {
         upsert: true,
-        new: true,
+        returnDocument: "after",
       },
     );
 
