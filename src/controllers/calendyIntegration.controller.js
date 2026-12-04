@@ -1,8 +1,8 @@
-import crypto from "crypto";
 import catchAsync from "../utils/catchAsync.js";
 import axios from "axios";
 import AppError from "../utils/AppError.js";
 import Business from "../models/Business.js";
+import Schedule from "../models/Schedule.js";
 import CalendarConnection from "../models/CalendarConnection.js";
 import Appointment from "../models/Appointment.js";
 import {
@@ -11,7 +11,6 @@ import {
   registerCalendlyWebhook,
 } from "../services/calendyService.service.js";
 import { decryptToken, encryptToken } from "../utils/encryption.js";
-import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
 
 const CALENDLY_AUTH_BASE = "https://auth.calendly.com";
 const CALENDLY_API_BASE = "https://api.calendly.com";
@@ -278,6 +277,59 @@ export const getCalendlyCalendarEvents = catchAsync(async (req, res, next) => {
     );
   }
 
+  // 1. Fetch Calendly Event Types to get their public scheduling_url automatically
+  const bookingUrlByEventTypeUri = new Map();
+  const bookingUrlByName = new Map();
+
+  try {
+    const eventTypesRes = await calendlyGetWithRefresh(
+      connection,
+      "/event_types",
+      {
+        organization: orgUri,
+        count: 100,
+      },
+    );
+
+    const eventTypes = eventTypesRes.data?.collection || [];
+    for (const et of eventTypes) {
+      if (!et.name) continue;
+
+      const cleanName = et.name.trim();
+      const schedulingUrl = (et.scheduling_url || "").trim();
+
+      if (et.uri && schedulingUrl) {
+        bookingUrlByEventTypeUri.set(et.uri, schedulingUrl);
+      }
+      if (schedulingUrl) {
+        bookingUrlByName.set(cleanName.toLowerCase(), schedulingUrl);
+      }
+
+      // Upsert into Schedule model so all Calendly schedules & links are stored in DB
+      await Schedule.findOneAndUpdate(
+        {
+          business: business._id,
+          provider: "calendly",
+          appointmentName: cleanName,
+        },
+        {
+          $set: {
+            durationMinutes: et.duration || 30,
+            isActive: et.active !== false,
+            ...(schedulingUrl && { bookingUrl: schedulingUrl }),
+          },
+          $setOnInsert: {
+            calendarId: orgUri,
+            location: "",
+          },
+        },
+        { upsert: true, returnDocument: "after" },
+      );
+    }
+  } catch (err) {
+    console.warn("[Calendly Sync] Could not fetch event_types:", err.message);
+  }
+
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
   const params = {
@@ -347,24 +399,63 @@ export const getCalendlyCalendarEvents = catchAsync(async (req, res, next) => {
       invitee = null;
     }
 
+    const appointmentName = (event.name || "Calendly Meeting").trim();
+    const durationMinutes = Math.max(
+      1,
+      Math.round(
+        (new Date(event.end_time) - new Date(event.start_time)) / 60000,
+      ),
+    );
+
+    // Resolve bookingUrl from Calendly event_types map, or fall back to Schedule in DB
+    let bookingUrl =
+      (event.event_type && bookingUrlByEventTypeUri.get(event.event_type)) ||
+      bookingUrlByName.get(appointmentName.toLowerCase()) ||
+      "";
+
+    const schedule = await Schedule.findOneAndUpdate(
+      {
+        business: business._id,
+        provider: "calendly",
+        appointmentName,
+      },
+      {
+        $set: {
+          durationMinutes,
+          ...(bookingUrl && { bookingUrl }),
+        },
+        $setOnInsert: {
+          calendarId: orgUri,
+          bookingUrl: "",
+          isActive: true,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    if (!bookingUrl && schedule?.bookingUrl) {
+      bookingUrl = schedule.bookingUrl;
+    }
+
     const appointmentPayload = {
       business: business._id,
       clientName: invitee?.name || "Calendly Invitee",
       clientEmail: (invitee?.email || "").toLowerCase().trim(),
-      appointmentName: event.name || "Calendly Meeting",
+      appointmentName,
       startTime: new Date(event.start_time),
       endTime: new Date(event.end_time),
       status: event.status === "active" ? "booked" : "cancelled",
       source: "calendly",
       externalEventId,
       cancelUrl: invitee?.cancel_url || "",
+      bookingUrl,
       notes: event.description_plain || "",
     };
 
     const savedAppointment = await Appointment.findOneAndUpdate(
       { business: business._id, externalEventId },
       { $set: appointmentPayload },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
+      { returnDocument: "after", upsert: true, setDefaultsOnInsert: true },
     );
 
     savedAppointments.push(savedAppointment);
