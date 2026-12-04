@@ -75,6 +75,7 @@ export const handleAppointmentCancellation = async (
           appointment.clientName ||
           appointment.client?.name ||
           "Unknown Client",
+        bookingUrl: appointment.bookingUrl,
       },
       eligibleCandidates: [],
       status: "expired",
@@ -110,6 +111,7 @@ export const handleAppointmentCancellation = async (
       endTime: appointment.endTime,
       clientName:
         appointment.clientName || appointment.client?.name || "Unknown Client",
+      bookingUrl: appointment.bookingUrl,
     },
     eligibleCandidates,
     selectedCandidate: topCandidate
