@@ -5,6 +5,7 @@ import CalendarConnection from "../models/CalendarConnection.js";
 import { decryptToken } from "../utils/encryption.js";
 import Appointment from "../models/Appointment.js";
 import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
+import Schedule from "../models/Schedule.js";
 
 export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
   const business = await Business.findById(businessId);
@@ -151,42 +152,37 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
       );
     if (cancelMatch && cancelMatch[1]) cancelUrl = cancelMatch[1].trim();
 
-    // 1. Try extracting a Google Appointment Schedule URL directly from the event
-    let bookingUrl = "";
-    const bookingMatch = rawDescription.match(
-      /https:\/\/(?:calendar\.google\.com\/calendar\/appointments\/schedules\/[^\s<"']+|calendar\.app\.google\/[^\s<"']+)/i,
+    // Upsert Schedule details & retrieve user-configured bookingUrl
+    const provider = isCalendlySynced ? "calendly" : "google";
+    const durationMinutes = Math.max(
+      1,
+      Math.round((new Date(endTime) - new Date(startTime)) / 60000),
     );
 
-    if (bookingMatch) {
-      bookingUrl = bookingMatch[0].trim();
-    } else if (
-      event.source?.url &&
-      /calendar\.(google\.com\/calendar\/appointments|app\.google)/i.test(
-        event.source.url,
-      )
-    ) {
-      bookingUrl = event.source.url.trim();
-    }
+    const schedule = await Schedule.findOneAndUpdate(
+      {
+        business: business._id,
+        provider,
+        appointmentName,
+      },
+      {
+        $set: {
+          calendarId: connection.selectedCalendarId || "primary",
+          durationMinutes,
+          location: (event.location || "").trim(),
+        },
+        $setOnInsert: {
+          bookingUrl: "",
+          isActive: true,
+        },
+      },
+      {
+        upsert: true,
+        new: true,
+      },
+    );
 
-    // 2. Fallback to CalendarConnection bookingLinks or defaultBookingUrl if not in event
-    if (!bookingUrl) {
-      const matchedLink = (connection.bookingLinks || []).find(
-        (link) =>
-          link.appointmentName.toLowerCase() === appointmentName.toLowerCase(),
-      );
-      bookingUrl =
-        matchedLink?.bookingUrl || connection.defaultBookingUrl || "";
-    }
-
-    console.log("[Google Sync Debug]", {
-      eventId: event.id,
-      summary: event.summary,
-      eventType: event.eventType,
-      source: event.source || null,
-      rawDescription,
-      extractedCancelUrl: cancelUrl,
-      extractedBookingUrl: bookingUrl,
-    });
+    const bookingUrl = schedule?.bookingUrl || "";
 
     if (!appointment) {
       await Appointment.create({
@@ -206,6 +202,10 @@ export const syncGoogleCalendarEventsForBusiness = async (businessId) => {
         bookingUrl,
         notes: rawDescription.trim(),
       });
+    } else if (!appointment.bookingUrl && bookingUrl) {
+      // Backfill bookingUrl on existing appointments once user adds the link
+      appointment.bookingUrl = bookingUrl;
+      await appointment.save();
     }
   }
 
