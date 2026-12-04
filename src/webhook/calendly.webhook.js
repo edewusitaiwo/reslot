@@ -195,7 +195,7 @@ export const handleCalendlyWebhook = catchAsync(async (req, res) => {
       business: businessId,
       provider: "calendly",
       status: "active",
-    });
+    }).select("+accessToken +refreshToken");
   }
 
   if (!connection) {
@@ -225,7 +225,9 @@ export const handleCalendlyWebhook = catchAsync(async (req, res) => {
         clientEmail.split("@")[0] ||
         "Client"
       ).trim();
-      const appointmentName = scheduledEvent.name || "Calendly Appointment";
+      const appointmentName = (
+        scheduledEvent.name || "Calendly Appointment"
+      ).trim();
       const startTime = scheduledEvent.start_time;
       const endTime = scheduledEvent.end_time;
       const cancelUrl = payload.cancel_url || "";
@@ -234,6 +236,60 @@ export const handleCalendlyWebhook = catchAsync(async (req, res) => {
         console.warn("[Calendly Webhook] Incomplete invitee.created payload");
         return;
       }
+
+      const durationMinutes = Math.max(
+        1,
+        Math.round((new Date(endTime) - new Date(startTime)) / 60000),
+      );
+
+      // 1. Check existing Schedule first
+      let schedule = await Schedule.findOne({
+        business: connection.business,
+        provider: "calendly",
+        appointmentName,
+      });
+
+      let bookingUrl = schedule?.bookingUrl || "";
+
+      // 2. If not yet stored, fetch scheduling_url from Calendly event_type URI
+      if (!bookingUrl && scheduledEvent.event_type) {
+        try {
+          const eventTypeUuid = scheduledEvent.event_type.split("/").pop();
+          const etRes = await calendlyGetWithRefresh(
+            connection,
+            `/event_types/${eventTypeUuid}`,
+          );
+          bookingUrl = (etRes.data?.resource?.scheduling_url || "").trim();
+        } catch (err) {
+          console.warn(
+            "[Calendly Webhook] Could not fetch event_type scheduling_url:",
+            err.message,
+          );
+        }
+      }
+
+      // 3. Upsert Schedule so future events & dashboard list have full metadata + bookingUrl
+      schedule = await Schedule.findOneAndUpdate(
+        {
+          business: connection.business,
+          provider: "calendly",
+          appointmentName,
+        },
+        {
+          $set: {
+            durationMinutes,
+            ...(bookingUrl && { bookingUrl }),
+          },
+          $setOnInsert: {
+            calendarId: connection.syncMetadata?.organizationUri || "calendly",
+            bookingUrl: "",
+            isActive: true,
+          },
+        },
+        { upsert: true, returnDocument: "after" },
+      );
+
+      const resolvedBookingUrl = bookingUrl || schedule?.bookingUrl || "";
 
       const existing = await Appointment.findOne({
         business: connection.business,
@@ -252,11 +308,15 @@ export const handleCalendlyWebhook = catchAsync(async (req, res) => {
           source: "calendly",
           externalEventId,
           cancelUrl,
+          bookingUrl: resolvedBookingUrl,
         });
 
         console.log(
           `[Calendly Webhook] Appointment created: ${externalEventId} for business: ${connection.business}`,
         );
+      } else if (!existing.bookingUrl && resolvedBookingUrl) {
+        existing.bookingUrl = resolvedBookingUrl;
+        await existing.save();
       }
     } else if (event === "invitee.canceled") {
       const appointment = await Appointment.findOne({
@@ -279,12 +339,10 @@ export const handleCalendlyWebhook = catchAsync(async (req, res) => {
           `[Calendly Webhook] Appointment cancelled: ${externalEventId}`,
         );
 
-        if (new Date(appointment.startTime) > new Date()) {
-          await handleAppointmentCancellation(
-            appointment._id,
-            connection.business,
-          );
-        }
+        await handleAppointmentCancellation(
+          appointment._id,
+          connection.business,
+        );
       }
     }
 
