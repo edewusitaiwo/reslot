@@ -256,15 +256,22 @@ export const handleCalendlyWebhook = catchAsync(async (req, res) => {
       if (!bookingUrl && scheduledEvent.event_type) {
         try {
           const eventTypeUuid = scheduledEvent.event_type.split("/").pop();
-          const etRes = await calendlyGetWithRefresh(
-            connection,
-            `/event_types/${eventTypeUuid}`,
+          const accessToken = decryptToken(connection.accessToken);
+
+          const etRes = await axios.get(
+            `https://api.calendly.com/event_types/${eventTypeUuid}`,
+            {
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+              },
+            },
           );
+
           bookingUrl = (etRes.data?.resource?.scheduling_url || "").trim();
         } catch (err) {
           console.warn(
             "[Calendly Webhook] Could not fetch event_type scheduling_url:",
-            err.message,
+            err.response?.data || err.message,
           );
         }
       }
