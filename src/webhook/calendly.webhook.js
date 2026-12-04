@@ -6,6 +6,7 @@ import { decryptToken, encryptToken } from "../utils/encryption.js";
 import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
+import Schedule from "../models/Schedule.js";
 
 const CALENDLY_API_BASE = "https://api.calendly.com";
 const CALENDLY_AUTH_BASE = "https://auth.calendly.com";
