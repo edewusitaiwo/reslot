@@ -4,6 +4,10 @@ const CALENDLY_API_BASE = "https://api.calendly.com";
 const CALENDLY_AUTH_BASE = "https://auth.calendly.com";
 
 export const exchangeCalendlyCodeForToken = async (code, codeVerifier) => {
+  if (!codeVerifier) {
+    throw new Error("Missing PKCE code_verifier for Calendly token exchange");
+  }
+
   try {
     const response = await axios.post(
       `${CALENDLY_AUTH_BASE}/oauth/token`,
@@ -13,7 +17,7 @@ export const exchangeCalendlyCodeForToken = async (code, codeVerifier) => {
         client_secret: process.env.CALENDLY_CLIENT_SECRET,
         redirect_uri: process.env.CALENDLY_REDIRECT_URI,
         code,
-        ...(codeVerifier && { code_verifier: codeVerifier }),
+        code_verifier: codeVerifier,
       }),
       {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },

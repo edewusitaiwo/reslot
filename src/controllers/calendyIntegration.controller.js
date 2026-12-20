@@ -12,6 +12,7 @@ import {
   registerCalendlyWebhook,
 } from "../services/calendyService.service.js";
 import { decryptToken, encryptToken } from "../utils/encryption.js";
+import OAuthPkceState from "../models/oauthPkceState.js";
 
 const CALENDLY_AUTH_BASE = "https://auth.calendly.com";
 const CALENDLY_API_BASE = "https://api.calendly.com";
@@ -160,9 +161,15 @@ export const handleCalendlyCallback = catchAsync(async (req, res, next) => {
     );
   }
 
-  // Retrieve and clear the PKCE code_verifier
-  const codeVerifier = pkceStore.get(userId);
-  pkceStore.delete(userId);
+  // Retrieve and delete the PKCE code_verifier from MongoDB
+  const pkceDoc = await OAuthPkceState.findOneAndDelete({ state: userId });
+  const codeVerifier = pkceDoc?.codeVerifier;
+
+  if (!codeVerifier) {
+    return res.redirect(
+      `${frontendUrl}/dashboard?calendly=error&message=PKCE+session+expired`,
+    );
+  }
 
   try {
     // Exchange auth code + PKCE code_verifier for tokens
