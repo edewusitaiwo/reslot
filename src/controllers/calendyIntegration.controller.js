@@ -1,5 +1,6 @@
 import catchAsync from "../utils/catchAsync.js";
 import axios from "axios";
+import crypto from "crypto";
 import AppError from "../utils/AppError.js";
 import Business from "../models/Business.js";
 import Schedule from "../models/Schedule.js";
@@ -117,6 +118,8 @@ const calendlyGetWithRefresh = async (connection, url, params = {}) => {
   }
 };
 
+export const pkceStore = new Map();
+
 export const redirectToCalendly = catchAsync(async (req, res, next) => {
   const clientId = process.env.CALENDLY_CLIENT_ID;
   const redirectUri = process.env.CALENDLY_REDIRECT_URI;
@@ -129,9 +132,17 @@ export const redirectToCalendly = catchAsync(async (req, res, next) => {
 
   const state = req.user._id.toString();
 
+  const codeVerifier = crypto.randomBytes(32).toString("base64url");
+  const codeChallenge = crypto
+    .createHash("sha256")
+    .update(codeVerifier)
+    .digest("base64url");
+
+  pkceStore.set(state, codeVerifier);
+
   const authUrl = `${CALENDLY_AUTH_BASE}/oauth/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(
     redirectUri,
-  )}&state=${state}`;
+  )}&state=${state}&code_challenge=${codeChallenge}&code_challenge_method=S256`;
 
   res.status(200).json({
     success: true,
@@ -149,9 +160,13 @@ export const handleCalendlyCallback = catchAsync(async (req, res, next) => {
     );
   }
 
+  // Retrieve and clear the PKCE code_verifier
+  const codeVerifier = pkceStore.get(userId);
+  pkceStore.delete(userId);
+
   try {
-    // Exchange auth code for tokens
-    const tokenData = await exchangeCalendlyCodeForToken(code);
+    // Exchange auth code + PKCE code_verifier for tokens
+    const tokenData = await exchangeCalendlyCodeForToken(code, codeVerifier);
     const { access_token, refresh_token, expires_in } = tokenData;
     const tokenExpiresAt = new Date(Date.now() + expires_in * 1000);
 
