@@ -152,6 +152,10 @@ export const redirectToCalendly = catchAsync(async (req, res, next) => {
 });
 
 export const handleCalendlyCallback = catchAsync(async (req, res, next) => {
+  if (req.method === "HEAD") {
+    return res.sendStatus(200);
+  }
+
   const { code, state: userId, error: oauthError } = req.query;
   const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
 
@@ -161,8 +165,8 @@ export const handleCalendlyCallback = catchAsync(async (req, res, next) => {
     );
   }
 
-  // Retrieve and delete the PKCE code_verifier from MongoDB
-  const pkceDoc = await OAuthPkceState.findOneAndDelete({ state: userId });
+  // Read without deleting yet so HEAD/prefetch requests don't wipe the PKCE verifier
+  const pkceDoc = await OAuthPkceState.findOne({ state: userId });
   const codeVerifier = pkceDoc?.codeVerifier;
 
   if (!codeVerifier) {
@@ -176,6 +180,9 @@ export const handleCalendlyCallback = catchAsync(async (req, res, next) => {
     const tokenData = await exchangeCalendlyCodeForToken(code, codeVerifier);
     const { access_token, refresh_token, expires_in } = tokenData;
     const tokenExpiresAt = new Date(Date.now() + expires_in * 1000);
+
+    // Consume PKCE state only after a successful token exchange
+    await OAuthPkceState.deleteOne({ _id: pkceDoc._id });
 
     // Fetch user profile & organization URI
     const calendlyUser = await getCalendlyUser(access_token);
