@@ -139,7 +139,11 @@ export const redirectToCalendly = catchAsync(async (req, res, next) => {
     .update(codeVerifier)
     .digest("base64url");
 
-  pkceStore.set(state, codeVerifier);
+  await OAuthPkceState.findOneAndUpdate(
+    { state },
+    { state, userId: req.user._id, codeVerifier, createdAt: new Date() },
+    { upsert: true, new: true },
+  );
 
   const authUrl = `${CALENDLY_AUTH_BASE}/oauth/authorize?client_id=${clientId}&response_type=code&redirect_uri=${encodeURIComponent(
     redirectUri,
