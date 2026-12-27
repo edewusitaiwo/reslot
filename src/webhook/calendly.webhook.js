@@ -290,7 +290,6 @@ export const handleCalendlyWebhook = catchAsync(async (req, res) => {
           },
           $setOnInsert: {
             calendarId: connection.syncMetadata?.organizationUri || "calendly",
-            bookingUrl: "",
             isActive: true,
           },
         },
