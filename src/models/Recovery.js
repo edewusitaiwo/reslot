@@ -58,6 +58,21 @@ const recoverySchema = new mongoose.Schema(
       default: "pending",
     },
     eligibleCandidates: [recoveryCandidateSchema],
+    offeredWaitlistEntries: [
+      {
+        type: mongoose.Schema.ObjectId,
+        ref: "Waitlist",
+      },
+    ],
+    offerSentToEmail: {
+      type: String,
+      lowercase: true,
+      trim: true,
+      default: "",
+    },
+    offerSentAt: {
+      type: Date,
+    },
     selectedCandidate: {
       waitlistEntry: {
         type: mongoose.Schema.ObjectId,
