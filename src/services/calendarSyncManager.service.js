@@ -1,6 +1,5 @@
 import CalendarConnection from "../models/CalendarConnection.js";
 import * as googleCalendarService from "./googleCalendar.service.js";
-import * as outlookCalendarService from "./outlookCalendarService.service.js";
 
 export const syncAppointmentToActiveProvider = async (
   businessId,
@@ -19,12 +18,7 @@ export const syncAppointmentToActiveProvider = async (
       appointmentData,
     );
   }
-  if (connection.provider === "outlook") {
-    return await outlookCalendarService.syncAppointmentToGoogle(
-      businessId,
-      appointmentData,
-    );
-  }
+
   return null;
 };
 
@@ -47,9 +41,7 @@ export const updateAppointmentOnActiveProvider = async (
       appointmentData,
     );
   }
-  if (connection.provider === "outlook") {
-    return null;
-  }
+
   return null;
 };
 
@@ -70,8 +62,6 @@ export const deleteAppointmentFromActiveProvider = async (
       externalEventId,
     );
   }
-  if (connection.provider === "outlook") {
-    return false;
-  }
+
   return false;
 };
