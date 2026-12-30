@@ -1,5 +1,32 @@
 import mongoose from "mongoose";
 
+const timeRangeSchema = new mongoose.Schema(
+  {
+    start: {
+      type: String, // "HH:mm" (24-hour format)
+      required: true,
+      match: [/^([01]\d|2[0-3]):([0-5]\d)$/, "Start time must be HH:mm"],
+    },
+    end: {
+      type: String, // "HH:mm" (24-hour format)
+      required: true,
+      match: [/^([01]\d|2[0-3]):([0-5]\d)$/, "End time must be HH:mm"],
+    },
+  },
+  { _id: false },
+);
+
+const dayHoursSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    ranges: {
+      type: [timeRangeSchema],
+      default: [], // Supports split shifts (e.g. 09:00-12:00 & 14:00-18:00)
+    },
+  },
+  { _id: false },
+);
+
 const scheduleSchema = new mongoose.Schema(
   {
     business: {
@@ -25,6 +52,20 @@ const scheduleSchema = new mongoose.Schema(
     durationMinutes: {
       type: Number,
       default: 30,
+    },
+    timezone: {
+      type: String,
+      default: null, // Populate from Google calendar.calendars.get() / Calendly / user input
+      trim: true,
+    },
+    workingHours: {
+      mon: { type: dayHoursSchema, default: () => ({}) },
+      tue: { type: dayHoursSchema, default: () => ({}) },
+      wed: { type: dayHoursSchema, default: () => ({}) },
+      thu: { type: dayHoursSchema, default: () => ({}) },
+      fri: { type: dayHoursSchema, default: () => ({}) },
+      sat: { type: dayHoursSchema, default: () => ({}) },
+      sun: { type: dayHoursSchema, default: () => ({}) },
     },
     location: {
       type: String,
