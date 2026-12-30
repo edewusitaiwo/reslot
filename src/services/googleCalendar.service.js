@@ -188,7 +188,7 @@ export const checkGoogleScheduleAvailability = async ({
   schedule, // Schedule document from MongoDB
   windowStart,
   windowEnd,
-  timeZone = "Africa/Lagos",
+  timeZone,
 }) => {
   const connection = await CalendarConnection.findOne({
     business: businessId,
@@ -213,11 +213,17 @@ export const checkGoogleScheduleAvailability = async ({
     schedule.calendarId || connection.selectedCalendarId || "primary";
   const minMs = (schedule.durationMinutes || 30) * 60 * 1000;
 
+  let resolvedTimeZone = timeZone || schedule.timezone;
+  if (!resolvedTimeZone) {
+    const metaRes = await calendar.calendars.get({ calendarId });
+    resolvedTimeZone = metaRes.data?.timeZone || "UTC";
+  }
+
   const { data } = await calendar.freebusy.query({
     requestBody: {
       timeMin: new Date(windowStart).toISOString(),
       timeMax: new Date(windowEnd).toISOString(),
-      timeZone,
+      timeZone: resolvedTimeZone,
       items: [{ id: calendarId }],
     },
   });
@@ -272,6 +278,7 @@ export const checkGoogleScheduleAvailability = async ({
     calendarId,
     appointmentName: schedule.appointmentName,
     durationMinutes: schedule.durationMinutes || 30,
+    timeZone: resolvedTimeZone,
     isFullyBooked: freeSlots.length === 0,
     freeSlots,
     busyCount: intervals.length,

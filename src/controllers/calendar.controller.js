@@ -279,6 +279,11 @@ export const selectGoogleCalendar = catchAsync(async (req, res, next) => {
 });
 
 export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
+  const daysAhead = Math.min(
+    90,
+    Math.max(1, Number.parseInt(req.query.days, 10) || 30),
+  );
+
   const business = await Business.findOne({ owner: req.user._id });
   if (!business) {
     return next(new AppError("No business profile found for this user", 404));
@@ -287,52 +292,11 @@ export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
   // Run the sync
   await syncGoogleCalendarEventsForBusiness(business._id);
 
-  // Sync Google timezone & workingHours onto matching Google Schedule(s)
-  const connection = await CalendarConnection.findOne({
-    business: business._id,
-    provider: "google",
-    status: "active",
-  }).select("+accessToken +refreshToken");
-
-  if (connection) {
-    const oauth2Client = createGoogleOAuthClient();
-    oauth2Client.setCredentials({
-      access_token: connection.getDecryptedAccessToken(),
-      refresh_token: connection.getDecryptedRefreshToken(),
-    });
-
-    const schedules = await Schedule.find({
-      business: business._id,
-      provider: "google",
-      isActive: true,
-    });
-
-    for (const schedule of schedules) {
-      const calendarId =
-        schedule.calendarId || connection.selectedCalendarId || "primary";
-
-      try {
-        const availability = await getGoogleCalendarAvailability(
-          oauth2Client,
-          calendarId,
-          schedule,
-        );
-
-        await Schedule.findByIdAndUpdate(schedule._id, {
-          $set: {
-            calendarId,
-            ...(availability.timezone && { timezone: availability.timezone }),
-            workingHours: availability.workingHours,
-          },
-        });
-      } catch (err) {
-        console.warn(
-          `[Google Sync] Availability sync skipped for schedule ${schedule._id}:`,
-          err.message,
-        );
-      }
-    }
-  }
+  // Sync Google timezone, workingHours & 30-day availability summary
+  const availabilitySummary = await syncGoogleScheduleAvailabilityForBusiness(
+    business._id,
+    { daysAhead },
+  );
 
   // Fetch the fresh list from DB to return in Postman
   const appointments = await Appointment.find({
@@ -343,6 +307,7 @@ export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
     success: true,
     results: appointments.length,
     data: {
+      availabilitySummary,
       events: appointments.map((app) => ({
         appointmentId: app._id,
         externalEventId: app.googleEventId,

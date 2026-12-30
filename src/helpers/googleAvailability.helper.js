@@ -1,5 +1,8 @@
 import Appointment from "../models/Appointment.js";
 import Schedule from "../models/Schedule.js";
+import CalendarConnection from "../models/CalendarConnection.js";
+import { createGoogleOAuthClient } from "../config/googleAuth.js";
+import { checkGoogleScheduleAvailability } from "../services/googleCalendar.service.js";
 import { google } from "googleapis";
 
 const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -101,7 +104,7 @@ export async function getGoogleCalendarAvailability(
     if (ev.status === "cancelled") continue;
     const startRaw = ev.start?.dateTime;
     const endRaw = ev.end?.dateTime;
-    if (!startRaw || !endRaw) continue; // skip all-day events
+    if (!startRaw || !endRaw) continue;
 
     const startDate = new Date(startRaw);
     const endDate = new Date(endRaw);
@@ -125,6 +128,98 @@ export async function getGoogleCalendarAvailability(
   }
 
   return { timezone, workingHours };
+}
+
+/**
+ * Refreshes timezone, workingHours, and 30-day availability summary on all
+ * active Google schedules for a business.
+ */
+export async function syncGoogleScheduleAvailabilityForBusiness(
+  businessId,
+  { daysAhead = 30 } = {},
+) {
+  const connection = await CalendarConnection.findOne({
+    business: businessId,
+    provider: "google",
+    status: "active",
+  }).select("+accessToken +refreshToken");
+
+  if (!connection) return [];
+
+  const oauth2Client = createGoogleOAuthClient();
+  oauth2Client.setCredentials({
+    access_token: connection.getDecryptedAccessToken(),
+    refresh_token: connection.getDecryptedRefreshToken(),
+  });
+
+  const schedules = await Schedule.find({
+    business: businessId,
+    provider: "google",
+    isActive: true,
+  });
+
+  const windowStart = new Date();
+  const windowEnd = new Date(
+    windowStart.getTime() + daysAhead * 24 * 60 * 60 * 1000,
+  );
+
+  const results = [];
+
+  for (const schedule of schedules) {
+    const calendarId =
+      schedule.calendarId || connection.selectedCalendarId || "primary";
+
+    try {
+      const availability = await getGoogleCalendarAvailability(
+        oauth2Client,
+        calendarId,
+        schedule,
+      );
+
+      const tz = availability.timezone || schedule.timezone || "UTC";
+
+      await Schedule.findByIdAndUpdate(schedule._id, {
+        $set: {
+          calendarId,
+          timezone: tz,
+          workingHours: availability.workingHours,
+        },
+      });
+
+      const updatedSchedule = {
+        ...(schedule.toObject ? schedule.toObject() : schedule),
+        calendarId,
+        timezone: tz,
+        workingHours: availability.workingHours,
+      };
+
+      const check = await checkGoogleScheduleAvailability({
+        businessId,
+        schedule: updatedSchedule,
+        windowStart,
+        windowEnd,
+        timeZone: tz,
+      });
+
+      results.push({
+        scheduleId: schedule._id,
+        calendarId,
+        timezone: tz,
+        windowStart: windowStart.toISOString(),
+        windowEnd: windowEnd.toISOString(),
+        isFullyBooked: check.isFullyBooked,
+        busyCount: check.busyCount,
+        freeSlotsCount: check.freeSlots.length,
+      });
+    } catch (err) {
+      console.warn(
+        `[Google Sync] Availability sync skipped for schedule ${schedule._id}:`,
+        err.message,
+      );
+    }
+  }
+
+  return results;
 }
 
 export const isScheduleFullyBooked = async ({
@@ -167,7 +262,6 @@ export const isScheduleFullyBooked = async ({
     }))
     .filter((interval) => interval.end > interval.start);
 
-  // Merge overlapping or adjacent booked intervals
   const merged = [];
   for (const interval of booked) {
     const last = merged[merged.length - 1];
@@ -178,7 +272,6 @@ export const isScheduleFullyBooked = async ({
     }
   }
 
-  // Find remaining free gaps >= schedule.durationMinutes
   const freeSlots = [];
   let cursor = windowStart.getTime();
 
