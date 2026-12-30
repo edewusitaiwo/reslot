@@ -14,6 +14,7 @@ import {
   syncGoogleCalendarEventsForBusiness,
 } from "../helpers/google.helper.js";
 import { watchGoogleCalendar } from "../services/googleCalendar.service.js";
+import { syncGoogleScheduleAvailabilityForBusiness } from "../helpers/googleAvailability.helper.js";
 
 export const oauthStateStore = new Map();
 
