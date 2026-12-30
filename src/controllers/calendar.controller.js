@@ -14,7 +14,6 @@ import {
   syncGoogleCalendarEventsForBusiness,
 } from "../helpers/google.helper.js";
 import { watchGoogleCalendar } from "../services/googleCalendar.service.js";
-import { syncGoogleScheduleAvailabilityForBusiness } from "../helpers/googleAvailability.helper.js";
 
 export const oauthStateStore = new Map();
 
@@ -294,19 +293,11 @@ export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
     return next(new AppError("No business profile found for this user", 404));
   }
 
-  // Run the sync (safe even if your sync helper ignores options)
   await syncGoogleCalendarEventsForBusiness(business._id, {
     timeMin: windowStart.toISOString(),
     timeMax: windowEnd.toISOString(),
   });
 
-  // Sync Google timezone, workingHours & N-day availability summary (default 30 days)
-  const availabilitySummary = await syncGoogleScheduleAvailabilityForBusiness(
-    business._id,
-    { daysAhead },
-  );
-
-  // Fetch appointments (optionally scoped to the [windowStart, windowEnd] range)
   const appointmentQuery = {
     business: business._id,
     ...(scoped && {
@@ -322,13 +313,6 @@ export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
     success: true,
     results: appointments.length,
     data: {
-      window: {
-        daysAhead,
-        start: windowStart.toISOString(),
-        end: windowEnd.toISOString(),
-        scoped,
-      },
-      availabilitySummary,
       events: appointments.map((app) => ({
         appointmentId: app._id,
         externalEventId: app.googleEventId,
