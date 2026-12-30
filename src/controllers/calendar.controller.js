@@ -8,15 +8,14 @@ import {
 } from "../config/googleAuth.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
-import { decryptToken } from "../utils/encryption.js";
 import Appointment from "../models/Appointment.js";
-import Client from "../models/Client.js";
-import { handleAppointmentCancellation } from "../services/recoveryEngine.service.js";
 import {
   renewExpiringGoogleWebhooks,
   syncGoogleCalendarEventsForBusiness,
 } from "../helpers/google.helper.js";
 import { watchGoogleCalendar } from "../services/googleCalendar.service.js";
+import Schedule from "../models/Schedule.js";
+import { getGoogleCalendarAvailability } from "../helpers/schedule.helper.js";
 
 export const oauthStateStore = new Map();
 
@@ -287,6 +286,53 @@ export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
 
   // Run the sync
   await syncGoogleCalendarEventsForBusiness(business._id);
+
+  // Sync Google timezone & workingHours onto matching Google Schedule(s)
+  const connection = await CalendarConnection.findOne({
+    business: business._id,
+    provider: "google",
+    status: "active",
+  }).select("+accessToken +refreshToken");
+
+  if (connection) {
+    const oauth2Client = createGoogleOAuthClient();
+    oauth2Client.setCredentials({
+      access_token: connection.getDecryptedAccessToken(),
+      refresh_token: connection.getDecryptedRefreshToken(),
+    });
+
+    const schedules = await Schedule.find({
+      business: business._id,
+      provider: "google",
+      isActive: true,
+    });
+
+    for (const schedule of schedules) {
+      const calendarId =
+        schedule.calendarId || connection.selectedCalendarId || "primary";
+
+      try {
+        const availability = await getGoogleCalendarAvailability(
+          oauth2Client,
+          calendarId,
+          schedule,
+        );
+
+        await Schedule.findByIdAndUpdate(schedule._id, {
+          $set: {
+            calendarId,
+            ...(availability.timezone && { timezone: availability.timezone }),
+            workingHours: availability.workingHours,
+          },
+        });
+      } catch (err) {
+        console.warn(
+          `[Google Sync] Availability sync skipped for schedule ${schedule._id}:`,
+          err.message,
+        );
+      }
+    }
+  }
 
   // Fetch the fresh list from DB to return in Postman
   const appointments = await Appointment.find({
