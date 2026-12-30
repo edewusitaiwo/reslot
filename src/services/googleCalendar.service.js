@@ -182,3 +182,98 @@ export const watchGoogleCalendar = async (businessId) => {
     `[Google Webhook] Watch channel established for business: ${businessId} | channelId: ${connection.webhookChannelId}`,
   );
 };
+
+export const checkGoogleScheduleAvailability = async ({
+  businessId,
+  schedule, // Schedule document from MongoDB
+  windowStart,
+  windowEnd,
+  timeZone = "Africa/Lagos",
+}) => {
+  const connection = await CalendarConnection.findOne({
+    business: businessId,
+    provider: "google",
+    status: "active",
+  }).select("+accessToken +refreshToken");
+
+  if (!connection) {
+    throw new Error(
+      `No active Google Calendar connection for business: ${businessId}`,
+    );
+  }
+
+  const oauth2Client = createGoogleOAuthClient();
+  oauth2Client.setCredentials({
+    access_token: connection.getDecryptedAccessToken(),
+    refresh_token: connection.getDecryptedRefreshToken(),
+  });
+
+  const calendar = google.calendar({ version: "v3", auth: oauth2Client });
+  const calendarId =
+    schedule.calendarId || connection.selectedCalendarId || "primary";
+  const minMs = (schedule.durationMinutes || 30) * 60 * 1000;
+
+  const { data } = await calendar.freebusy.query({
+    requestBody: {
+      timeMin: new Date(windowStart).toISOString(),
+      timeMax: new Date(windowEnd).toISOString(),
+      timeZone,
+      items: [{ id: calendarId }],
+    },
+  });
+
+  const busy = data.calendars?.[calendarId]?.busy || [];
+
+  const startMs = new Date(windowStart).getTime();
+  const endMs = new Date(windowEnd).getTime();
+
+  const intervals = busy
+    .map((b) => ({
+      start: Math.max(new Date(b.start).getTime(), startMs),
+      end: Math.min(new Date(b.end).getTime(), endMs),
+    }))
+    .filter((i) => i.end > i.start)
+    .sort((a, b) => a.start - b.start);
+
+  // Merge overlapping/adjacent busy blocks
+  const merged = [];
+  for (const interval of intervals) {
+    const last = merged[merged.length - 1];
+    if (last && interval.start <= last.end) {
+      last.end = Math.max(last.end, interval.end);
+    } else {
+      merged.push({ ...interval });
+    }
+  }
+
+  // Find remaining free gaps >= schedule.durationMinutes
+  const freeSlots = [];
+  let cursor = startMs;
+
+  for (const interval of merged) {
+    if (interval.start - cursor >= minMs) {
+      freeSlots.push({
+        start: new Date(cursor).toISOString(),
+        end: new Date(interval.start).toISOString(),
+      });
+    }
+    cursor = Math.max(cursor, interval.end);
+  }
+
+  if (endMs - cursor >= minMs) {
+    freeSlots.push({
+      start: new Date(cursor).toISOString(),
+      end: new Date(endMs).toISOString(),
+    });
+  }
+
+  return {
+    scheduleId: schedule._id,
+    calendarId,
+    appointmentName: schedule.appointmentName,
+    durationMinutes: schedule.durationMinutes || 30,
+    isFullyBooked: freeSlots.length === 0,
+    freeSlots,
+    busyCount: intervals.length,
+  };
+};
