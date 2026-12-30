@@ -282,30 +282,52 @@ export const getGoogleCalendarEvents = catchAsync(async (req, res, next) => {
     90,
     Math.max(1, Number.parseInt(req.query.days, 10) || 30),
   );
+  const scoped = req.query.scoped === "true";
+
+  const windowStart = new Date();
+  const windowEnd = new Date(
+    windowStart.getTime() + daysAhead * 24 * 60 * 60 * 1000,
+  );
 
   const business = await Business.findOne({ owner: req.user._id });
   if (!business) {
     return next(new AppError("No business profile found for this user", 404));
   }
 
-  // Run the sync
-  await syncGoogleCalendarEventsForBusiness(business._id);
+  // Run the sync (safe even if your sync helper ignores options)
+  await syncGoogleCalendarEventsForBusiness(business._id, {
+    timeMin: windowStart.toISOString(),
+    timeMax: windowEnd.toISOString(),
+  });
 
-  // Sync Google timezone, workingHours & 30-day availability summary
+  // Sync Google timezone, workingHours & N-day availability summary (default 30 days)
   const availabilitySummary = await syncGoogleScheduleAvailabilityForBusiness(
     business._id,
     { daysAhead },
   );
 
-  // Fetch the fresh list from DB to return in Postman
-  const appointments = await Appointment.find({
+  // Fetch appointments (optionally scoped to the [windowStart, windowEnd] range)
+  const appointmentQuery = {
     business: business._id,
-  }).populate("client", "name email phone");
+    ...(scoped && {
+      startTime: { $gte: windowStart, $lte: windowEnd },
+    }),
+  };
+
+  const appointments = await Appointment.find(appointmentQuery)
+    .sort({ startTime: 1 })
+    .populate("client", "name email phone");
 
   res.status(200).json({
     success: true,
     results: appointments.length,
     data: {
+      window: {
+        daysAhead,
+        start: windowStart.toISOString(),
+        end: windowEnd.toISOString(),
+        scoped,
+      },
       availabilitySummary,
       events: appointments.map((app) => ({
         appointmentId: app._id,

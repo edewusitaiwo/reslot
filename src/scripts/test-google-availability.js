@@ -4,7 +4,7 @@ import Schedule from "../models/Schedule.js";
 import { checkGoogleScheduleAvailability } from "../services/googleCalendar.service.js";
 
 const scheduleId = process.argv[2];
-const hoursAhead = Number(process.argv[3] || 24);
+const hoursAhead = Number(process.argv[3] || 720);
 
 if (!scheduleId) {
   console.error(
